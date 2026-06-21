@@ -1,0 +1,6 @@
+node_modules/
+.env
+database/exam_hall.db
+public/uploads/
+.vscode/
+package-lock.json

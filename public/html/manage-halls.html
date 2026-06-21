@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Manage Halls | EHMS</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="../css/style.css">
+</head>
+
+<body>
+    <nav class="navbar">
+        <div class="nav-brand">EHMS Admin</div>
+        <div class="nav-links">
+            <a href="admin-dashboard.html" class="nav-link">Dashboard</a>
+            <button onclick="logout()" class="btn btn-secondary">Logout</button>
+        </div>
+    </nav>
+
+    <main class="container">
+        <h2 style="margin-bottom: 2rem;">Manage Halls</h2>
+
+        <div class="grid-2">
+            <!-- Add Hall Form -->
+            <div class="card">
+                <h3>Add New Hall</h3>
+                <form id="add-hall-form" style="margin-top: 1.5rem;">
+                    <div class="form-group">
+                        <label class="form-label">Hall Name / Number</label>
+                        <input type="text" name="hall_name" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Detailed Location</label>
+                        <input type="text" name="location" class="form-control">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Seating Capacity</label>
+                        <input type="number" name="capacity" class="form-control" required min="1">
+                    </div>
+                    <button type="submit" class="btn btn-primary" style="width: 100%;">Add Hall</button>
+                </form>
+            </div>
+
+            <!-- Hall List -->
+            <div class="card">
+                <h3>Existing Halls</h3>
+                <div class="table-container">
+                    <table id="hall-table">
+                        <thead>
+                            <tr>
+                                <th>Hall Name</th>
+                                <th>Location</th>
+                                <th>Capacity</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <!-- Populated by JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script src="../js/main.js"></script>
+    <script>
+        checkAuth('admin');
+
+        // Load Halls
+        async function loadHalls() {
+            const halls = await apiCall('/api/halls');
+            const tbody = document.querySelector('#hall-table tbody');
+            tbody.innerHTML = '';
+
+            if (halls.error) return;
+
+            halls.forEach(hall => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${hall.hall_name}</td>
+                    <td>${hall.location || '-'}</td>
+                    <td>${hall.capacity}</td>
+                    <td>
+                        <button onclick="deleteHall(${hall.id})" class="btn btn-secondary" style="padding: 0.25rem 0.5rem; font-size: 0.75rem; background: rgba(239, 68, 68, 0.2); border-color: rgba(239, 68, 68, 0.5); color: #fca5a5;">Delete</button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        // Add Hall
+        document.getElementById('add-hall-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const form = e.target;
+            const data = Object.fromEntries(new FormData(form).entries());
+
+            const result = await apiCall('/api/halls', 'POST', data);
+            if (result.message) {
+                form.reset();
+                loadHalls();
+            } else {
+                alert('Error submitting form');
+            }
+        });
+
+        // Delete Hall
+        async function deleteHall(id) {
+            if (confirm('Are you sure?')) {
+                await apiCall(`/api/halls/${id}`, 'DELETE');
+                loadHalls();
+            }
+        }
+
+        loadHalls();
+    </script>
+</body>
+
+</html>

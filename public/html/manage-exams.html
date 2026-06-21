@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Manage Exams | EHMS</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="../css/style.css">
+</head>
+
+<body>
+    <nav class="navbar">
+        <div class="nav-brand">EHMS Admin</div>
+        <div class="nav-links">
+            <a href="admin-dashboard.html" class="nav-link">Dashboard</a>
+            <button onclick="logout()" class="btn btn-secondary">Logout</button>
+        </div>
+    </nav>
+
+    <main class="container">
+        <h2 style="margin-bottom: 2rem;">Manage Exams</h2>
+
+        <div class="grid-2">
+            <!-- Add Exam Form -->
+            <div class="card">
+                <h3>Add New Exam</h3>
+                <form id="add-exam-form" style="margin-top: 1.5rem;">
+                    <div class="form-group">
+                        <label class="form-label">Subject Code</label>
+                        <input type="text" name="subject_code" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Subject Name</label>
+                        <input type="text" name="subject_name" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Date</label>
+                        <input type="date" name="exam_date" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Start Time</label>
+                        <input type="time" name="start_time" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">End Time</label>
+                        <input type="time" name="end_time" class="form-control" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary" style="width: 100%;">Add Exam</button>
+                </form>
+            </div>
+
+            <!-- Exam List -->
+            <div class="card">
+                <h3>Existing Exams</h3>
+                <div class="table-container">
+                    <table id="exam-table">
+                        <thead>
+                            <tr>
+                                <th>Subject</th>
+                                <th>Date</th>
+                                <th>Time</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <!-- Populated by JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script src="../js/main.js"></script>
+    <script>
+        checkAuth('admin');
+
+        // Load Exams
+        async function loadExams() {
+            const exams = await apiCall('/api/exams');
+            const tbody = document.querySelector('#exam-table tbody');
+            tbody.innerHTML = '';
+
+            if (exams.error) return;
+
+            exams.forEach(exam => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${exam.subject_code ? exam.subject_code + ' - ' : ''}${exam.subject_name}</td>
+                    <td>${exam.exam_date}</td>
+                    <td>${exam.start_time} - ${exam.end_time}</td>
+                    <td>
+                        <button onclick="deleteExam(${exam.id})" class="btn btn-secondary" style="padding: 0.25rem 0.5rem; font-size: 0.75rem; background: rgba(239, 68, 68, 0.2); border-color: rgba(239, 68, 68, 0.5); color: #fca5a5;">Delete</button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        // Add Exam
+        document.getElementById('add-exam-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const form = e.target;
+            const data = Object.fromEntries(new FormData(form).entries());
+
+            const result = await apiCall('/api/exams', 'POST', data);
+            if (result.message) {
+                form.reset();
+                loadExams();
+            } else {
+                alert('Error submitting form');
+            }
+        });
+
+        // Delete Exam
+        async function deleteExam(id) {
+            if (confirm('Are you sure?')) {
+                await apiCall(`/api/exams/${id}`, 'DELETE');
+                loadExams();
+            }
+        }
+
+        loadExams();
+    </script>
+</body>
+
+</html>

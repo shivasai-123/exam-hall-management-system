@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Student Dashboard | EHMS</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="../css/style.css">
+</head>
+
+<body>
+    <nav class="navbar">
+        <div class="nav-brand">EHMS Student</div>
+        <div class="nav-links" style="align-items: center;">
+            <span id="user-display" style="color: white; margin-right: 1rem;"></span>
+            <button onclick="logout()" class="btn btn-secondary"
+                style="padding: 0.5rem 1rem; font-size: 0.875rem;">Logout</button>
+        </div>
+    </nav>
+
+    <main class="container">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;">
+            <h2>My Exam Schedule & Seating</h2>
+            <a href="/api/export-hall-ticket" target="_blank" class="btn btn-primary" style="text-decoration: none;">Download Hall Ticket</a>
+        </div>
+
+        <div class="card">
+            <div class="table-container">
+                <table id="seating-table">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Time</th>
+                            <th>Subject</th>
+                            <th>Hall</th>
+                            <th>Seat No</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- Populated by JS -->
+                    </tbody>
+                </table>
+            </div>
+            <p id="no-data" style="text-align: center; color: var(--text-muted); padding: 2rem; display: none;">
+                No seating arrangements found.
+            </p>
+        </div>
+    </main>
+
+    <script src="../js/main.js"></script>
+    <script>
+        async function init() {
+            await checkAuth('student');
+
+            // Get user ID from session check result (which handleAuth already called implicitly, but we need the ID)
+            const session = await apiCall('/api/auth/session');
+            if (session.id) {
+                const seating = await apiCall(`/api/seating?student_id=${session.id}`);
+                const tbody = document.querySelector('#seating-table tbody');
+
+                if (seating.length === 0) {
+                    document.getElementById('no-data').style.display = 'block';
+                } else {
+                    seating.forEach(row => {
+                        const tr = document.createElement('tr');
+                        tr.innerHTML = `
+                            <td>${row.exam_date}</td>
+                            <td>${row.start_time}</td>
+                            <td>${row.subject_name}</td>
+                            <td style="color: var(--success); font-weight: bold;">${row.hall_name}</td>
+                            <td style="color: var(--accent); font-weight: bold; font-size: 1.1rem;">${row.seat_number}</td>
+                        `;
+                        tbody.appendChild(tr);
+                    });
+                }
+            }
+        }
+        init();
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Invigilator Dashboard | EHMS</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="../css/style.css">
+</head>
+
+<body>
+    <nav class="navbar">
+        <div class="nav-brand">EHMS Invigilator</div>
+        <div class="nav-links" style="align-items: center;">
+            <span id="user-display" style="color: white; margin-right: 1rem;"></span>
+            <button onclick="logout()" class="btn btn-secondary"
+                style="padding: 0.5rem 1rem; font-size: 0.875rem;">Logout</button>
+        </div>
+    </nav>
+
+    <main class="container">
+        <h2 style="margin-bottom: 2rem;">All Seating Arrangements</h2>
+        <p style="color: var(--text-muted); margin-bottom: 2rem;">Search for student seating details.</p>
+
+        <div class="card">
+            <!-- Simple filter -->
+            <div class="form-group" style="max-width: 300px;">
+                <input type="text" id="filter-input" placeholder="Search by student name/roll..." class="form-control"
+                    onkeyup="filterTable()">
+            </div>
+
+            <div class="table-container">
+                <table id="all-seating-table">
+                    <thead>
+                        <tr>
+                            <th>Student Name</th>
+                            <th>Roll No</th>
+                            <th>Branch</th>
+                            <th>Exam</th>
+                            <th>Hall</th>
+                            <th>Seat No</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- Populated by JS -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </main>
+
+    <script src="../js/main.js"></script>
+    <script>
+        async function init() {
+            await checkAuth('invigilator');
+
+            // Invigilator can view all seating
+            const seating = await apiCall('/api/seating');
+            const tbody = document.querySelector('#all-seating-table tbody');
+
+            seating.forEach(row => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${row.student_name}</td>
+                    <td>${row.roll_no}</td>
+                    <td>${row.department}</td>
+                    <td>${row.subject_name} <br><span style="font-size:0.8em; color:var(--text-muted)">${row.exam_date} ${row.start_time}</span></td>
+                    <td>${row.hall_name}</td>
+                    <td style="color: var(--accent); font-weight: bold;">${row.seat_number}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function filterTable() {
+            const input = document.getElementById('filter-input');
+            const filter = input.value.toLowerCase();
+            const table = document.getElementById('all-seating-table');
+            const tr = table.getElementsByTagName('tr');
+
+            for (let i = 1; i < tr.length; i++) {
+                const tdStudent = tr[i].getElementsByTagName('td')[0];
+                const tdRoll = tr[i].getElementsByTagName('td')[1];
+                if (tdStudent || tdRoll) {
+                    const txtValue = (tdStudent.textContent || tdStudent.innerText) + ' ' + (tdRoll.textContent || tdRoll.innerText);
+                    if (txtValue.toLowerCase().indexOf(filter) > -1) {
+                        tr[i].style.display = "";
+                    } else {
+                        tr[i].style.display = "none";
+                    }
+                }
+            }
+        }
+
+        init();
+    </script>
+</body>
+
+</html>

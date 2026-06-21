@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login | EHMS</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="../css/style.css">
+</head>
+
+<body>
+
+    <nav class="navbar">
+        <div class="nav-brand">Exam Hall Management System</div>
+    </nav>
+
+    <main class="container full-height-center">
+        <div class="card" style="max-width: 450px; width: 100%;">
+            <div class="text-center">
+                <h2>Welcome Back</h2>
+                <p style="color: var(--text-muted); margin-bottom: 2rem;">Please sign in to continue</p>
+            </div>
+
+            <form id="unified-login-form">
+                <div class="form-group">
+                    <label class="form-label">Select Role</label>
+                    <select name="role" class="form-control" required>
+                        <option value="">-- Start Here --</option>
+                        <option value="student">Student</option>
+                        <option value="invigilator">Invigilator</option>
+                        <option value="admin">Administrator</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">Email or Username</label>
+                    <input type="text" name="username" class="form-control" placeholder="Enter your ID or Email"
+                        required>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">Password</label>
+                    <input type="password" name="password" class="form-control" placeholder="••••••••" required>
+                </div>
+
+                <button type="submit" class="btn btn-primary" style="width: 100%;">Sign In</button>
+            </form>
+
+            <div class="mt-4 text-center text-sm">
+                <p>New to the system? <a href="register.html">Create an Account</a></p>
+            </div>
+        </div>
+    </main>
+
+    <footer style="margin-top: 0;">
+        &copy; 2026 Academic Exam Department.
+    </footer>
+
+    <script src="../js/main.js"></script>
+    <script>
+        handleLogin('unified-login-form', '/api/auth/login');
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,1044 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard | EHMS</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="../css/style.css">
+    <script src="../js/main.js"></script>
+    <style>
+        .section-container {
+            display: none;
+            margin-top: 1rem;
+        }
+
+        .active-section {
+            display: block;
+        }
+
+        .dashboard-nav {
+            margin-bottom: 2rem;
+        }
+        .status-present { color: #059669; font-weight: bold; }
+        .status-absent { color: #dc2626; font-weight: bold; }
+        .status-not-marked { color: #6b7280; }
+        .thumb-img { width: 40px; height: 40px; border-radius: 4px; object-fit: cover; border: 1px solid #ddd; }
+        .badge-success { background: #d1fae5; color: #065f46; padding: 2px 8px; border-radius: 10px; font-size: 11px; }
+        .badge-danger { background: #fee2e2; color: #991b1b; padding: 2px 8px; border-radius: 10px; font-size: 11px; }
+    </style>
+</head>
+
+<body>
+
+    <nav class="navbar">
+        <div class="nav-brand">EHMS Dashboard</div>
+        <div class="nav-links">
+            <span id="user-display" class="nav-link" style="color: var(--text-color);">Loading...</span>
+            <button onclick="navigate('dashboard')" class="btn btn-secondary btn-logout">Home</button>
+            <button onclick="logout()" class="btn btn-primary btn-logout">Logout</button>
+        </div>
+    </nav>
+
+    <main class="container">
+        <div style="background: #e2e8f0; padding: 5px 15px; border-radius: 5px; margin-bottom: 15px; font-size: 12px; font-weight: bold; color: #475569;">
+            SYSTEM VERSION 3.0 - ATTENDANCE & EMAIL ACTIVE
+        </div>
+
+        <!-- MAIN DASHBOARD VIEW -->
+        <div id="section-dashboard" class="section-container active-section">
+            <h2 id="role-welcome-msg">Dashboard</h2>
+
+            <!-- ADMIN CONTROLS GRID -->
+            <div id="admin-controls" class="dashboard-grid" style="display: none;">
+                <div class="card dash-card" onclick="navigate('manage-exams')">
+                    <div class="dash-icon">📄</div>
+                    <h3>Manage Exams</h3>
+                    <p class="text-muted">Create and schedule exams</p>
+                </div>
+                <div class="card dash-card" onclick="navigate('manage-halls')">
+                    <div class="dash-icon">🏫</div>
+                    <h3>Manage Halls</h3>
+                    <p class="text-muted">Add halls and capacity</p>
+                </div>
+                <div class="card dash-card" onclick="navigate('manage-students')">
+                    <div class="dash-icon">🎓</div>
+                    <h3>Manage Students</h3>
+                    <p class="text-muted">Register students</p>
+                </div>
+                <div class="card dash-card" onclick="navigate('manage-invigilators')">
+                    <div class="dash-icon">👔</div>
+                    <h3>Manage Invigilators</h3>
+                    <p class="text-muted">Staff management</p>
+                </div>
+                <div class="card dash-card" onclick="navigate('generate-seating')">
+                    <div class="dash-icon">🪑</div>
+                    <h3>Generate Seating</h3>
+                    <p class="text-muted">Auto-allocate seats</p>
+                </div>
+                <div class="card dash-card" onclick="navigate('reports')">
+                    <div class="dash-icon">📊</div>
+                    <h3>Attendance Reports</h3>
+                    <p class="text-muted">View present/absent data</p>
+                </div>
+                <div class="card dash-card" onclick="navigate('manage-results')">
+                    <div class="dash-icon">🎓</div>
+                    <h3>Result Portal</h3>
+                    <p class="text-muted">Publish student marks</p>
+                </div>
+                <div class="card dash-card" onclick="navigate('help-desk-admin')">
+                    <div class="dash-icon">💬</div>
+                    <h3>Help Desk</h3>
+                    <p class="text-muted">Student queries</p>
+                </div>
+            </div>
+
+            <!-- STUDENT SEATING VIEW -->
+            <div id="student-view" style="display: none;">
+                <!-- NEW HERO BANNER -->
+                <div class="student-hero">
+                    <div class="student-hero-info">
+                        <h2 id="hero-student-name">Welcome back!</h2>
+                        <p id="hero-student-details">Student Portal | Academic Session 2026</p>
+                    </div>
+                    <div class="student-hero-actions">
+                        <a href="/api/export-hall-ticket" target="_blank" class="btn btn-secondary" style="font-weight: 700;">
+                            📥 Download Admit Card
+                        </a>
+                    </div>
+                </div>
+
+                <div class="dashboard-grid" style="align-items: start;">
+                    <!-- LEFT COLUMN: Seating -->
+                    <div class="glass-card" style="height: 100%; display: flex; flex-direction: column;">
+                        <h3 style="margin-bottom: 1.5rem;">📅 Exam Schedule & Seating</h3>
+                        <div id="student-seating-container" style="flex-grow: 1;">
+                            <p>Loading your schedule...</p>
+                        </div>
+                    </div>
+
+                    <!-- RIGHT COLUMN: Media -->
+                    <div class="card" style="height: 100%;">
+                        <h3 style="margin-bottom: 0.5rem;">🆔 Profile & Identity</h3>
+                        <p class="text-muted" style="font-size: 0.85rem; margin-bottom: 1.5rem;">Uploads required for verification</p>
+                        
+                        <div class="grid-2" style="gap: 1.5rem;">
+                            <div style="text-align: center;">
+                                <label class="form-label" style="font-size: 0.8rem; font-weight: 600;">Passport Photo</label>
+                                <div class="preview-box" id="photo-preview" style="margin: 0.5rem auto 1rem;">
+                                    <span class="text-muted" style="font-size: 0.75rem;">No Photo</span>
+                                </div>
+                                <input type="file" id="photo-input" style="display:none" onchange="uploadMedia('photo')">
+                                <button class="btn btn-secondary btn-sm" style="width: 100%;" onclick="document.getElementById('photo-input').click()">Upload</button>
+                            </div>
+                            <div style="text-align: center;">
+                                <label class="form-label" style="font-size: 0.8rem; font-weight: 600;">Digital Signature</label>
+                                <div class="preview-box" id="sig-preview" style="margin: 0.5rem auto 1rem;">
+                                    <span class="text-muted" style="font-size: 0.75rem;">No Signature</span>
+                                </div>
+                                <input type="file" id="sig-input" style="display:none" onchange="uploadMedia('signature')">
+                                <button class="btn btn-secondary btn-sm" style="width: 100%;" onclick="document.getElementById('sig-input').click()">Upload</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- FULL WIDTH: Results -->
+                    <div class="card" style="grid-column: 1 / -1;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+                            <h3 style="margin: 0;">🎓 Official Exam Results</h3>
+                            <button class="btn btn-secondary btn-sm" onclick="loadStudentResults()">Refresh</button>
+                        </div>
+                        <div class="table-container">
+                            <table id="student-results-table">
+                                <thead>
+                                    <tr><th>Date</th><th>Subject</th><th>Marks</th><th>Grade</th></tr>
+                                </thead>
+                                <tbody id="student-results-body">
+                                    <tr><td colspan="4" class="text-center">No results published yet.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- FULL WIDTH: Help Desk -->
+                    <div class="card" style="grid-column: 1 / -1;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+                            <h3 style="margin: 0;">💬 Help Desk / Queries</h3>
+                            <button class="btn btn-primary btn-sm" onclick="showQueryModal()">Raise New Query</button>
+                        </div>
+                        <div id="student-queries-container">
+                            <p class="text-center text-muted">No queries raised.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- INVIGILATOR VIEW (ATTENDANCE MODE) -->
+            <div id="invigilator-view" style="display: none;">
+                <!-- NEW: Duty Assignment Banner -->
+                <div id="invig-duty-banner" class="student-hero" style="padding: 1.5rem; display:none; background: linear-gradient(135deg, #1e3a8a 0%, #3b82f6 100%);">
+                    <div class="student-hero-info">
+                        <p style="font-size: 0.9rem; font-weight: bold; text-transform: uppercase; margin: 0; opacity: 0.8;">My Assigned Duty</p>
+                        <h2 id="duty-hall-name" style="font-size: 1.5rem; margin-top: 0.2rem;">Exam Hall: Loading...</h2>
+                        <p id="duty-exam-subject" style="margin: 0; font-size: 1rem; opacity: 0.9;">Subject: Loading...</p>
+                    </div>
+                </div>
+
+                <div class="card mt-4">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 1rem;">
+                        <h3>Attendance & Seating</h3>
+                        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                            <select id="filter-dept" class="form-control" style="width: 200px;" onchange="loadInvigSeating()">
+                                <option value="">All Depts</option>
+                                <optgroup label="Computer Science">
+                                    <option value="CSE">CSE - Computer Science Engineering</option>
+                                    <option value="CSM">CSM - Computer Science Engineering(AIML)</option>
+                                    <option value="CSD">CSD - Computer Science Data Science</option>
+                                    <option value="CSE-IoT">CSE-IoT - Computer Science IoT</option>
+                                </optgroup>
+                                <optgroup label="Core Engineering">
+                                    <option value="ECE">ECE - Electronics & Communication</option>
+                                    <option value="EEE">EEE - Electrical & Electronics</option>
+                                    <option value="MECH">MECH - Mechanical Engineering</option>
+                                    <option value="CIVIL">CIVIL - Civil Engineering</option>
+                                </optgroup>
+                                <optgroup label="Other">
+                                    <option value="BioMed">BioMed - Biomedical Engineering</option>
+                                    <option value="BioTech">BioTech - Biotechnology</option>
+                                    <option value="Aero">Aero - Aeronautical Engineering</option>
+                                </optgroup>
+                            </select>
+                            <button onclick="downloadSeatingPDFWithFilter()" class="btn btn-secondary">Export PDF</button>
+                            <input type="text" id="search-student" class="form-control" style="width: 200px;"
+                                placeholder="Search Name/Roll..." onkeyup="filterSeatingTable()">
+                        </div>
+                    </div>
+                    <div class="table-container">
+                        <table id="invig-table">
+                            <thead>
+                                <tr>
+                                    <th>Photo</th>
+                                    <th>Seat No</th>
+                                    <th>Student Name</th>
+                                    <th>Roll No</th>
+                                    <th>Branch</th>
+                                    <th>Hall</th>
+                                    <th>Status</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="invig-table-body">
+                                <tr><td colspan="8" class="text-center">Loading...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ATTENDANCE REPORTS (Admin) -->
+        <div id="section-reports" class="section-container">
+            <div style="display:flex; justify-content:space-between;">
+                <h2>Attendance Reports</h2>
+                <button onclick="navigate('dashboard')" class="btn btn-secondary">← Back</button>
+            </div>
+            
+            <div id="admin-report-summary" class="mt-4"></div>
+
+            <div class="card mt-4">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 1rem;">
+                    <h3>Consolidated Attendance Data</h3>
+                    <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                        <button onclick="loadAttendanceReport()" class="btn btn-primary">Refresh Data</button>
+                        <select id="report-exam-select" class="form-control" style="width: 250px;" onchange="loadAttendanceReport()">
+                            <option value="">All Exams</option>
+                        </select>
+                        <button onclick="downloadSeatingPDF('report-exam-select')" class="btn btn-secondary">Export Master Chart</button>
+                    </div>
+                </div>
+                <div class="table-container">
+                    <table id="report-table">
+                        <thead>
+                            <tr>
+                                <th>Roll No</th>
+                                <th>Student Name</th>
+                                <th>Subject</th>
+                                <th>Hall/Seat</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="report-table-body">
+                            <tr><td colspan="5" class="text-center">Loading report data...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- =======================
+             ADMIN SECTIONS (Hidden)
+             ======================= -->
+
+        <!-- MANAGE EXAMS -->
+        <div id="section-manage-exams" class="section-container">
+            <div style="display:flex; justify-content:space-between;">
+                <h2>Manage Exams</h2>
+                <button onclick="navigate('dashboard')" class="btn btn-secondary">← Back</button>
+            </div>
+            <div class="card mt-4">
+                <form id="add-exam-form">
+                    <div class="grid-2">
+                        <div class="form-group"><label class="form-label">Subject Code</label><input type="text"
+                                name="subject_code" class="form-control" required></div>
+                        <div class="form-group"><label class="form-label">Subject Name</label><input type="text"
+                                name="subject_name" class="form-control" required></div>
+                        <div class="form-group"><label class="form-label">Date</label><input type="date"
+                                name="exam_date" class="form-control" required></div>
+                        <div class="form-group"><label class="form-label">Start Time</label><input type="time"
+                                name="start_time" class="form-control" required></div>
+                        <div class="form-group"><label class="form-label">End Time</label><input type="time"
+                                name="end_time" class="form-control" required></div>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Add Exam</button>
+                </form>
+            </div>
+            <div class="table-container mt-4">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Code</th>
+                            <th>Subject</th>
+                            <th>Time</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="exams-table-body"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- MANAGE HALLS -->
+        <div id="section-manage-halls" class="section-container">
+            <div style="display:flex; justify-content:space-between;">
+                <h2>Manage Halls</h2>
+                <button onclick="navigate('dashboard')" class="btn btn-secondary">← Back</button>
+            </div>
+            <div class="card mt-4">
+                <form id="add-hall-form">
+                    <div class="grid-3">
+                        <div class="form-group"><label class="form-label">Hall Name</label><input type="text"
+                                name="hall_name" class="form-control" required></div>
+                        <div class="form-group"><label class="form-label">Capacity</label><input type="number"
+                                name="capacity" class="form-control" required></div>
+                        <div class="form-group"><label class="form-label">Location</label><input type="text"
+                                name="location" class="form-control"></div>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Add Hall</button>
+                </form>
+            </div>
+            <div class="table-container mt-4">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th>Capacity</th>
+                            <th>Location</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="halls-table-body"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- MANAGE STUDENTS -->
+        <div id="section-manage-students" class="section-container">
+            <div style="display:flex; justify-content:space-between;">
+                <h2>Manage Students</h2>
+                <div style="display: flex; gap: 0.5rem;">
+                    <button onclick="document.getElementById('bulk-import-input').click()" class="btn btn-secondary">Bulk Import (Excel)</button>
+                    <input type="file" id="bulk-import-input" style="display:none" accept=".xlsx,.xls,.csv" onchange="bulkImport()">
+                    <button onclick="navigate('dashboard')" class="btn btn-secondary">← Back</button>
+                </div>
+            </div>
+            <div class="card mt-4">
+                <form id="add-student-form">
+                    <div class="grid-3">
+                        <div class="form-group"><label class="form-label">Roll No</label><input type="text"
+                                name="roll_no" class="form-control" required></div>
+                        <div class="form-group"><label class="form-label">Name</label><input type="text" name="name"
+                                class="form-control" required></div>
+                        <div class="form-group"><label class="form-label">Email</label><input type="email" name="email"
+                                class="form-control"></div>
+                        <div class="form-group"><label class="form-label">Dept</label><input type="text"
+                                name="department" class="form-control" required></div>
+                        <div class="form-group"><label class="form-label">Section</label><input type="text"
+                                name="section" class="form-control" placeholder="e.g. A, B, C"></div>
+                        <div class="form-group"><label class="form-label">Year</label><input type="text"
+                                name="year_semester" class="form-control"></div>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Add Student</button>
+                    <input type="text" id="search-manage-students" class="form-control" style="width: 250px; display: inline-block; margin-left: 1rem;" placeholder="Search Name or Roll No..." onkeyup="filterManageTable('students')">
+                </form>
+            </div>
+            <div class="table-container mt-4">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Roll No</th>
+                            <th>Name</th>
+                            <th>Dept</th>
+                            <th>Media</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="students-table-body"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- MANAGE RESULTS -->
+        <div id="section-manage-results" class="section-container">
+            <div style="display:flex; justify-content:space-between;">
+                <h2>Result Portal (Management)</h2>
+                <button onclick="navigate('dashboard')" class="btn btn-secondary">← Back</button>
+            </div>
+            <div class="card mt-4">
+                <form id="add-result-form">
+                    <div class="grid-3">
+                        <div class="form-group">
+                            <label class="form-label">Student</label>
+                            <select id="result-student-select" name="student_id" class="form-control" required></select>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Exam</label>
+                            <select id="result-exam-select" name="exam_id" class="form-control" required></select>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Marks</label>
+                            <input type="number" name="marks" class="form-control" required>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Grade</label>
+                            <input type="text" name="grade" class="form-control" placeholder="e.g. A+">
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Publish Result</button>
+                </form>
+            </div>
+        </div>
+
+        <!-- HELP DESK ADMIN -->
+        <div id="section-help-desk-admin" class="section-container">
+            <div style="display:flex; justify-content:space-between;">
+                <h2>Help Desk / Inbox</h2>
+                <button onclick="navigate('dashboard')" class="btn btn-secondary">← Back</button>
+            </div>
+            <div id="admin-queries-list" class="mt-4">
+                <p class="text-center">No active queries.</p>
+            </div>
+        </div>
+
+        <!-- MODALS -->
+        <div id="query-modal" class="modal">
+            <div class="modal-content">
+                <h3>Raise New Query</h3>
+                <form id="student-query-form" class="mt-4">
+                    <div class="form-group">
+                        <label class="form-label">Subject</label>
+                        <input type="text" name="subject" class="form-control" placeholder="e.g. Spelling error in Father Name" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Message</label>
+                        <textarea name="message" class="form-control" rows="4" required></textarea>
+                    </div>
+                    <div style="display: flex; gap: 0.5rem; justify-content: flex-end;">
+                        <button type="button" class="btn btn-secondary" onclick="hideModal('query-modal')">Cancel</button>
+                        <button type="submit" class="btn btn-primary">Submit Query</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <div id="resolve-modal" class="modal">
+            <div class="modal-content">
+                <h3>Resolve Query</h3>
+                <div id="query-detail" style="background: #f8fafc; padding: 1rem; border-radius: 8px; margin: 1rem 0;"></div>
+                <form id="admin-resolve-form">
+                    <input type="hidden" id="resolve-query-id">
+                    <div class="form-group">
+                        <label class="form-label">Response to Student</label>
+                        <textarea id="resolve-response" class="form-control" rows="4" required></textarea>
+                    </div>
+                    <div style="display: flex; gap: 0.5rem; justify-content: flex-end;">
+                        <button type="button" class="btn btn-secondary" onclick="hideModal('resolve-modal')">Cancel</button>
+                        <button type="submit" class="btn btn-primary">Send Response</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- MANAGE INVIGILATORS -->
+        <div id="section-manage-invigilators" class="section-container">
+            <div style="display:flex; justify-content:space-between;">
+                <h2>Manage Invigilators</h2>
+                <button onclick="navigate('dashboard')" class="btn btn-secondary">← Back</button>
+            </div>
+            <div class="card mt-4">
+                <form id="add-invig-form">
+                    <div class="grid-3">
+                        <div class="form-group"><label class="form-label">Username</label><input type="text"
+                                name="username" class="form-control" required></div>
+                        <div class="form-group"><label class="form-label">Contact</label><input type="text"
+                                name="contact" class="form-control" required></div>
+                        <div class="form-group"><label class="form-label">Email</label><input type="email"
+                                name="email" class="form-control" required></div>
+                        <div class="form-group"><label class="form-label">Dept</label><input type="text"
+                                name="department" class="form-control" required></div>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Add Invigilator</button>
+                    <input type="text" id="search-manage-invigilators" class="form-control" style="width: 250px; display: inline-block; margin-left: 1rem;" placeholder="Search Username..." onkeyup="filterManageTable('invigilators')">
+                </form>
+            </div>
+            <div class="table-container mt-4">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Username</th>
+                            <th>Contact</th>
+                            <th>Email</th>
+                            <th>Dept</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="invig-list-body"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- GENERATE SEATING -->
+        <div id="section-generate-seating" class="section-container">
+            <div style="display:flex; justify-content:space-between;">
+                <h2>Generate Seating</h2>
+                <button onclick="navigate('dashboard')" class="btn btn-secondary">← Back</button>
+            </div>
+            <div class="card mt-4">
+                <p class="text-muted" style="margin-bottom: 1rem;">Select an exam. Students will receive email alerts upon generation.</p>
+                <div style="display: flex; gap: 1rem; align-items: flex-end;">
+                    <div class="form-group" style="flex-grow: 1; margin-bottom: 0;">
+                        <label class="form-label">Select Exam</label>
+                        <select id="seating-exam-select" class="form-control">
+                            <option>Loading exams...</option>
+                        </select>
+                    </div>
+                    <button onclick="triggerSeating()" class="btn btn-primary">Generate Allocation</button>
+                    <button onclick="downloadSeatingPDF('seating-exam-select')" class="btn btn-secondary">Download Master Chart</button>
+                </div>
+                <div id="seating-msg" class="mt-4"></div>
+
+                <div id="seating-results-container" class="mt-4" style="display:none;">
+                    <h4>Recently Allocated Students</h4>
+                    <div class="table-container mt-2">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Seat</th>
+                                    <th>Roll No</th>
+                                    <th>Student Name</th>
+                                    <th>Hall</th>
+                                    <th>Teacher</th>
+                                </tr>
+                            </thead>
+                            <tbody id="seating-results-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <script>
+        // --- NAVIGATION LOGIC ---
+        function navigate(sectionId, updateHash = true) {
+            document.querySelectorAll('.section-container').forEach(el => el.classList.remove('active-section'));
+            const section = document.getElementById(`section-${sectionId}`);
+            if (section) {
+                section.classList.add('active-section');
+                if (updateHash) window.location.hash = sectionId;
+                if (sectionId !== 'dashboard') loadSectionData(sectionId);
+            }
+        }
+
+        // Handle browser back/forward buttons
+        window.addEventListener('popstate', () => {
+            const sectionId = window.location.hash.replace('#', '') || 'dashboard';
+            navigate(sectionId, false);
+        });
+
+        // --- INIT ---
+        document.addEventListener('DOMContentLoaded', async () => {
+            try {
+                const session = await checkAuth();
+                if (!session) return;
+
+                const role = session.role;
+                document.getElementById('role-welcome-msg').innerText = `Dashboard (${role.charAt(0).toUpperCase() + role.slice(1)})`;
+
+                if (role === 'admin') {
+                    document.getElementById('admin-controls').style.display = 'grid';
+                } else if (role === 'student') {
+                    document.getElementById('student-view').style.display = 'block';
+                    loadStudentSeating(session.id);
+                    loadStudentResults();
+                    loadStudentQueries();
+                } else if (role === 'invigilator') {
+                    document.getElementById('invigilator-view').style.display = 'block';
+                    loadInvigSeating();
+                }
+
+                const initialSection = window.location.hash.replace('#', '');
+                if (initialSection && initialSection !== 'dashboard') {
+                    navigate(initialSection, false);
+                }
+            } catch (err) {
+                console.error('Init Failure:', err);
+            }
+        });
+
+        // --- DATA LOADING & ACTIONS ---
+
+        async function loadSectionData(section) {
+            const tableBodies = {
+                'manage-exams': 'exams-table-body',
+                'manage-halls': 'halls-table-body',
+                'manage-students': 'students-table-body',
+                'manage-invigilators': 'invig-list-body'
+            };
+            
+            const targetId = tableBodies[section];
+            if (targetId) document.getElementById(targetId).innerHTML = '<tr><td colspan="10"><div class="shimmer skeleton-text"></div></td></tr>';
+
+            try {
+                if (section === 'manage-exams') {
+                    const exams = await apiCall('/api/exams');
+                    document.getElementById('exams-table-body').innerHTML = exams.map(e => `
+                        <tr><td>${e.exam_date}</td><td>${(e.subject_code || '').toUpperCase()}</td><td>${(e.subject_name || '').toUpperCase()}</td><td>${e.start_time}</td>
+                        <td><button class="btn btn-danger btn-sm" onclick="deleteItem('exams', ${e.id})">Delete</button></td></tr>
+                    `).join('');
+                } else if (section === 'manage-halls') {
+                    const halls = await apiCall('/api/halls');
+                    document.getElementById('halls-table-body').innerHTML = halls.map(h => `
+                        <tr><td>${h.hall_name}</td><td>${h.capacity}</td><td>${h.location}</td>
+                        <td><button class="btn btn-danger btn-sm" onclick="deleteItem('halls', ${h.id})">Delete</button></td></tr>
+                    `).join('');
+                } else if (section === 'manage-students') {
+                    const students = await apiCall('/api/students');
+                    document.getElementById('students-table-body').innerHTML = students.map(s => `
+                        <tr><td>${s.roll_no}</td><td>${s.name}</td><td>${(s.department || '').toUpperCase()}</td>
+                        <td>${s.photo_path ? '<span class="badge-success">Photo OK</span>' : '<span class="badge-danger">Missing</span>'}</td>
+                        <td><button class="btn btn-danger btn-sm" onclick="deleteItem('students', ${s.id})">Delete</button></td></tr>
+                    `).join('');
+                } else if (section === 'manage-invigilators') {
+                    const invigs = await apiCall('/api/invigilators');
+                    document.getElementById('invig-list-body').innerHTML = invigs.map(u => `
+                        <tr>
+                            <td>${u.username}</td>
+                            <td>${u.name}</td>
+                            <td>${u.contact || '-'}</td>
+                            <td>${u.email || '-'}</td>
+                            <td>${(u.department || '').toUpperCase()}</td>
+                            <td><button class="btn btn-danger btn-sm" onclick="deleteItem('invigilators', ${u.id})">Delete</button></td>
+                        </tr>
+                    `).join('');
+                } else if (section === 'generate-seating') {
+                    const exams = await apiCall('/api/exams');
+                    document.getElementById('seating-exam-select').innerHTML = '<option value="">-- Select Exam --</option>' + 
+                        exams.map(e => `<option value="${e.id}">${(e.subject_name || '').toUpperCase()} (${e.exam_date})</option>`).join('');
+                } else if (section === 'reports') {
+                    const exams = await apiCall('/api/exams');
+                    document.getElementById('report-exam-select').innerHTML = '<option value="">All Exams</option>' + 
+                        exams.map(e => `<option value="${e.id}">${(e.subject_name || '').toUpperCase()}</option>`).join('');
+                    loadAttendanceReport();
+                } else if (section === 'manage-results') {
+                    const [students, exams] = await Promise.all([apiCall('/api/students'), apiCall('/api/exams')]);
+                    document.getElementById('result-student-select').innerHTML = students.map(s => `<option value="${s.id}">${s.roll_no} - ${s.name}</option>`).join('');
+                    document.getElementById('result-exam-select').innerHTML = exams.map(e => `<option value="${e.id}">${(e.subject_name || '').toUpperCase()}</option>`).join('');
+                } else if (section === 'help-desk-admin') {
+                    loadAdminQueries();
+                }
+            } catch (err) {
+                console.error(`Section Load Error (${section}):`, err);
+            }
+        }
+
+        // --- BULK IMPORT ---
+        async function bulkImport() {
+            try {
+                const fileInput = document.getElementById('bulk-import-input');
+                if (!fileInput.files[0]) return;
+                const formData = new FormData();
+                formData.append('excel', fileInput.files[0]);
+                const res = await fetch('/api/students/bulk-import', { method: 'POST', body: formData });
+                const result = await res.json();
+                alert(result.message || result.error);
+                if (result.message) loadSectionData('manage-students');
+            } catch (err) { alert('Import Failed'); }
+        }
+
+        // --- MEDIA UPLOADS ---
+        async function uploadMedia(type) {
+            try {
+                const input = document.getElementById(`${type === 'photo' ? 'photo' : 'sig'}-input`);
+                if (!input.files[0]) return;
+                const formData = new FormData();
+                formData.append(type === 'photo' ? 'photo' : 'signature', input.files[0]);
+                const res = await fetch(`/api/students/upload-${type}`, { method: 'POST', body: formData });
+                const result = await res.json();
+                if (result.path) {
+                    document.getElementById(`${type === 'photo' ? 'photo' : 'sig'}-preview`).innerHTML = `<img src="${result.path}" />`;
+                    alert(`${type.charAt(0).toUpperCase() + type.slice(1)} uploaded successfully!`);
+                } else { alert(result.error); }
+            } catch (err) { alert('Upload failed'); }
+        }
+
+        // --- RESULTS & QUERIES (Student) ---
+        async function loadStudentResults() {
+            try {
+                const data = await apiCall('/api/results');
+                document.getElementById('student-results-body').innerHTML = (data && data.length) ? data.map(r => `
+                    <tr><td>${r.exam_date}</td><td>${(r.subject_name || '').toUpperCase()}</td><td>${r.marks}</td><td>${r.grade}</td></tr>
+                `).join('') : '<tr><td colspan="4" class="text-center">No results yet.</td></tr>';
+            } catch (err) { document.getElementById('student-results-body').innerHTML = '<tr><td colspan="4">Error loading results</td></tr>'; }
+        }
+
+        function showQueryModal() { document.getElementById('query-modal').style.display = 'block'; }
+        function hideModal(id) { document.getElementById(id).style.display = 'none'; }
+
+        document.getElementById('student-query-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const data = Object.fromEntries(new FormData(e.target).entries());
+            const res = await apiCall('/api/queries', 'POST', data);
+            if (res.message) {
+                alert(res.message);
+                hideModal('query-modal');
+                loadStudentQueries();
+            }
+        });
+
+        async function loadStudentQueries() {
+            try {
+                const data = await apiCall('/api/queries');
+                if (!data || data.error) return;
+                document.getElementById('student-queries-container').innerHTML = data.map(q => `
+                    <div class="card mt-2" style="padding: 1rem; border-left: 4px solid ${q.status === 'Pending' ? '#f59e0b' : '#10b981'};">
+                        <div style="display:flex; justify-content:space-between;">
+                            <strong>${q.subject}</strong>
+                            <span class="badge badge-${q.status.toLowerCase()}">${q.status}</span>
+                        </div>
+                        <p class="text-muted mt-2">${q.message}</p>
+                        ${q.response ? `<div style="background:#f1f5f9; padding:0.5rem; border-radius:4px; margin-top:0.5rem;"><strong>Admin Response:</strong> ${q.response}</div>` : ''}
+                    </div>
+                `).join('');
+            } catch (err) {}
+        }
+
+        // --- ADMIN ACTIONS (Results & Resolve) ---
+        document.getElementById('add-exam-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const data = Object.fromEntries(new FormData(e.target).entries());
+            const res = await apiCall('/api/exams', 'POST', data);
+            alert(res.message || res.error);
+            if (res.message) { e.target.reset(); loadSectionData('manage-exams'); }
+        });
+
+        document.getElementById('add-hall-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const data = Object.fromEntries(new FormData(e.target).entries());
+            const res = await apiCall('/api/halls', 'POST', data);
+            alert(res.message || res.error);
+            if (res.message) { e.target.reset(); loadSectionData('manage-halls'); }
+        });
+
+        document.getElementById('add-student-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const data = Object.fromEntries(new FormData(e.target).entries());
+            const res = await apiCall('/api/students', 'POST', data);
+            alert(res.message || res.error);
+            if (res.message) { e.target.reset(); loadSectionData('manage-students'); }
+        });
+
+        document.getElementById('add-invig-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const data = Object.fromEntries(new FormData(e.target).entries());
+            const res = await apiCall('/api/invigilators', 'POST', data);
+            alert(res.message || res.error);
+            if (res.message) { e.target.reset(); loadSectionData('manage-invigilators'); }
+        });
+
+        document.getElementById('add-result-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const data = Object.fromEntries(new FormData(e.target).entries());
+            const res = await apiCall('/api/results', 'POST', data);
+            alert(res.message || res.error);
+            if (res.message) e.target.reset();
+        });
+
+        async function loadAdminQueries() {
+            try {
+                const data = await apiCall('/api/queries');
+                document.getElementById('admin-queries-list').innerHTML = data.map(q => `
+                    <div class="card mt-2">
+                        <div style="display:flex; justify-content:space-between;">
+                            <div>
+                                <strong>${q.student_name} (${q.roll_no})</strong> - ${q.subject}
+                                <div class="text-muted mt-1">${q.message}</div>
+                            </div>
+                            <div>
+                                ${q.status === 'Pending' ? `<button onclick="showResolveModal(${q.id}, '${q.message}')" class="btn btn-primary btn-sm">Resolve</button>` : `<span class="badge badge-resolved">Resolved</span>`}
+                            </div>
+                        </div>
+                    </div>
+                `).join('');
+            } catch (err) {}
+        }
+
+        function showResolveModal(id, msg) {
+            document.getElementById('resolve-query-id').value = id;
+            document.getElementById('query-detail').innerText = `Issue: ${msg}`;
+            document.getElementById('resolve-modal').style.display = 'block';
+        }
+
+        document.getElementById('admin-resolve-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const id = document.getElementById('resolve-query-id').value;
+            const response = document.getElementById('resolve-response').value;
+            const res = await apiCall(`/api/queries/${id}/resolve`, 'POST', { response });
+            if (res.message) {
+                alert(res.message);
+                hideModal('resolve-modal');
+                loadAdminQueries();
+            }
+        });
+
+        async function triggerSeating() {
+            const examId = document.getElementById('seating-exam-select').value;
+            if (!examId) return;
+            const res = await apiCall('/api/generate-seating', 'POST', { exam_id: examId });
+            document.getElementById('seating-msg').innerText = res.message || res.error;
+            if (res.data) {
+                document.getElementById('seating-results-container').style.display = 'block';
+                document.getElementById('seating-results-body').innerHTML = res.data.map(row => `
+                    <tr><td>${row.seat_number}</td><td>${row.roll_no}</td><td>${row.student_name}</td><td>${row.hall_name}</td><td>${row.teacher_name}</td></tr>
+                `).join('');
+            }
+        }
+
+        // --- ATTENDANCE & FILTERS ---
+
+        async function loadInvigSeating() {
+            try {
+                const dept = document.getElementById('filter-dept').value;
+                const data = await apiCall(`/api/seating?department=${dept}`);
+                window.allSeatingData = data;
+                
+                if (data.length > 0) {
+                    const myDuty = data[0];
+                    document.getElementById('invig-duty-banner').style.display = 'flex';
+                    document.getElementById('duty-hall-name').innerText = `Exam Hall: ${myDuty.hall_name}`;
+                    document.getElementById('duty-exam-subject').innerText = `Subject: ${(myDuty.subject_name || '').toUpperCase()} (${myDuty.start_time})`;
+                }
+
+                const total = data.length;
+                const present = data.filter(r => r.attendance === 'Present').length;
+                const absent = data.filter(r => r.attendance === 'Absent').length;
+                const pending = total - (present + absent);
+
+                const summaryHtml = `
+                    <div style="display: flex; gap: 1rem; margin-bottom: 1.5rem; flex-wrap: wrap;">
+                        <div class="card" style="flex: 1; min-width: 150px; padding: 1rem; border-left: 4px solid #2563eb; text-align: center;">
+                            <span style="color: #64748b; font-size: 0.8rem; text-transform: uppercase;">Total Students</span>
+                            <h2 style="margin: 0.5rem 0;">${total}</h2>
+                        </div>
+                        <div class="card" style="flex: 1; min-width: 150px; padding: 1rem; border-left: 4px solid #059669; text-align: center;">
+                            <span style="color: #64748b; font-size: 0.8rem; text-transform: uppercase;">Presents</span>
+                            <h2 style="margin: 0.5rem 0; color: #059669;">${present}</h2>
+                        </div>
+                        <div class="card" style="flex: 1; min-width: 150px; padding: 1rem; border-left: 4px solid #dc2626; text-align: center;">
+                            <span style="color: #64748b; font-size: 0.8rem; text-transform: uppercase;">Absents</span>
+                            <h2 style="margin: 0.5rem 0; color: #dc2626;">${absent}</h2>
+                        </div>
+                        <div class="card" style="flex: 1; min-width: 140px; padding: 1rem; border-left: 4px solid #94a3b8; text-align: center;">
+                            <span style="color: #64748b; font-size: 0.8rem; text-transform: uppercase;">Pending</span>
+                            <h2 style="margin: 0.5rem 0; color: #64748b;">${pending}</h2>
+                        </div>
+                    </div>
+                `;
+                
+                const existingSummary = document.getElementById('attendance-summary');
+                if (existingSummary) { existingSummary.innerHTML = summaryHtml; } 
+                else {
+                    const container = document.getElementById('invigilator-view');
+                    const summaryDiv = document.createElement('div');
+                    summaryDiv.id = 'attendance-summary';
+                    summaryDiv.innerHTML = summaryHtml;
+                    container.insertBefore(summaryDiv, container.firstChild);
+                }
+                renderInvigTable(data);
+            } catch (err) { console.error('Invig Load Error:', err); }
+        }
+
+        function renderInvigTable(data) {
+            const tbody = document.getElementById('invig-table-body');
+            tbody.innerHTML = data.map(r => `
+                <tr>
+                    <td>${r.photo_path ? `<img src="${r.photo_path}" class="thumb-img"/>` : '<span class="text-muted" style="font-size:10px;">No Photo</span>'}</td>
+                    <td>${r.seat_number}</td>
+                    <td>${r.student_name}</td>
+                    <td>${r.roll_no}</td>
+                    <td>${(r.department || '').toUpperCase()}</td>
+                    <td>${r.hall_name}</td>
+                    <td class="status-${r.attendance.toLowerCase().replace(' ', '-')}">${r.attendance}</td>
+                    <td style="display: flex; gap: 0.3rem;">
+                        <button onclick="markAttendance(${r.seating_id}, 'Present')" class="btn btn-sm" style="background:#059669; color:white; padding: 0.4rem 0.8rem; border-radius: 4px; border: none; cursor: pointer; flex: 1; min-width: 35px;">P</button>
+                        <button onclick="markAttendance(${r.seating_id}, 'Absent')" class="btn btn-sm" style="background:#dc2626; color:white; padding: 0.4rem 0.8rem; border-radius: 4px; border: none; cursor: pointer; flex: 1; min-width: 35px;">A</button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        async function markAttendance(id, status) {
+            const res = await apiCall('/api/update-attendance', 'POST', { seating_id: id, status: status });
+            if (res.message) loadInvigSeating();
+            else alert(res.error);
+        }
+
+        function filterSeatingTable() {
+            const q = document.getElementById('search-student').value.toLowerCase();
+            const filtered = (window.allSeatingData || []).filter(item => 
+                item.roll_no.toLowerCase().includes(q) || item.student_name.toLowerCase().includes(q)
+            );
+            renderInvigTable(filtered);
+        }
+
+        function downloadSeatingPDFWithFilter() {
+            const dept = document.getElementById('filter-dept').value;
+            window.open(`/api/export-seating?department=${dept}`, '_blank');
+        }
+
+        function downloadSeatingPDF(selectId) {
+            const examId = document.getElementById(selectId).value;
+            window.open(`/api/export-seating?exam_id=${examId}`, '_blank');
+        }
+
+        async function deleteItem(type, id) {
+            if (confirm('Delete?')) { await apiCall(`/api/${type}/${id}`, 'DELETE'); loadSectionData(`manage-${type}`); }
+        }
+
+        function filterManageTable(type) {
+            const q = document.getElementById(`search-manage-${type}`).value.toLowerCase();
+            const tableBodyId = type === 'students' ? 'students-table-body' : 'invig-list-body';
+            const rows = document.getElementById(tableBodyId).getElementsByTagName('tr');
+            
+            for (let row of rows) {
+                if (type === 'invigilators') {
+                    const username = row.cells[0]?.innerText.toLowerCase() || "";
+                    row.style.display = username.includes(q) ? '' : 'none';
+                } else {
+                    const text = row.innerText.toLowerCase();
+                    row.style.display = text.includes(q) ? '' : 'none';
+                }
+            }
+        }
+
+        async function loadStudentSeating(id) {
+            try {
+                const seating = await apiCall(`/api/seating?student_id=${id}`);
+                const container = document.getElementById('student-seating-container');
+                if (seating.length > 0) {
+                    const s = seating[0];
+                    document.getElementById('hero-student-name').innerText = `Welcome, ${s.student_name}!`;
+                    document.getElementById('hero-student-details').innerText = `${s.roll_no} | ${(s.department || '').toUpperCase()} | Academic Session 2026`;
+                }
+
+                const session = await apiCall('/api/auth/session');
+                if (session.photo_path) document.getElementById('photo-preview').innerHTML = `<img src="${session.photo_path}" />`;
+                if (session.signature_path) document.getElementById('sig-preview').innerHTML = `<img src="${session.signature_path}" />`;
+
+                if (seating.length === 0) {
+                    container.innerHTML = '<div class="text-center text-muted p-4">No seating arrangement found.</div>';
+                    return;
+                }
+
+                container.innerHTML = seating.map(s => {
+                    const statusClass = s.attendance === 'Present' ? 'status-present' : 
+                                      s.attendance === 'Absent' ? 'status-absent' : 'status-pending';
+                    const statusText = s.attendance === 'Not Marked' ? 'Upcoming / Pending' : s.attendance;
+                    return `
+                        <div class="exam-card">
+                            <div class="exam-card-details">
+                                <h4>${(s.subject_name || '').toUpperCase()}</h4>
+                                <p style="margin-bottom: 0.3rem;"><strong>Exam Hall:</strong> ${s.hall_name}</p>
+                                <p><strong>Allocated Seat:</strong> <span style="color: var(--secondary-color); font-weight: 700;">${s.seat_number}</span></p>
+                            </div>
+                            <div class="exam-status-badge ${statusClass}">
+                                <div class="status-dot"></div>
+                                ${statusText}
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            } catch (err) { document.getElementById('student-seating-container').innerHTML = 'Error loading schedule'; }
+        }
+
+        async function loadAttendanceReport() {
+            try {
+                const examId = document.getElementById("report-exam-select").value;
+                const data = await apiCall(`/api/seating?exam_id=${examId}`);
+                const total = data.length;
+                const present = data.filter(r => r.attendance === "Present").length;
+                const absent = data.filter(r => r.attendance === "Absent").length;
+                const pending = total - (present + absent);
+
+                document.getElementById("admin-report-summary").innerHTML = `
+                    <div style="display: flex; gap: 1rem; margin-bottom: 1.5rem; flex-wrap: wrap;">
+                        <div class="card" style="flex: 1; min-width: 140px; padding: 1.5rem; border-top: 4px solid #2563eb; text-align: center;">
+                            <span style="color: #64748b; font-size: 0.8rem; font-weight: bold;">TOTAL STUDENTS</span>
+                            <h2 style="margin: 0.5rem 0;">${total}</h2>
+                        </div>
+                        <div class="card" style="flex: 1; min-width: 140px; padding: 1.5rem; border-top: 4px solid #059669; text-align: center;">
+                            <span style="color: #64748b; font-size: 0.8rem; font-weight: bold;">PRESENT</span>
+                            <h2 style="margin: 0.5rem 0; color: #059669;">${present}</h2>
+                        </div>
+                        <div class="card" style="flex: 1; min-width: 140px; padding: 1.5rem; border-top: 4px solid #dc2626; text-align: center;">
+                            <span style="color: #64748b; font-size: 0.8rem; font-weight: bold;">ABSENT</span>
+                            <h2 style="margin: 0.5rem 0; color: #dc2626;">${absent}</h2>
+                        </div>
+                        <div class="card" style="flex: 1; min-width: 140px; padding: 1.5rem; border-top: 4px solid #94a3b8; text-align: center;">
+                            <span style="color: #64748b; font-size: 0.8rem; font-weight: bold;">PENDING</span>
+                            <h2 style="margin: 0.5rem 0; color: #64748b;">${pending}</h2>
+                        </div>
+                    </div>
+                `;
+
+                const tbody = document.getElementById("report-table-body");
+                if (data.length === 0) {
+                    tbody.innerHTML = `<tr><td colspan="5" class="text-center">No attendance data found.</td></tr>`;
+                } else {
+                    tbody.innerHTML = data.map(r => `
+                        <tr>
+                            <td>${r.roll_no}</td>
+                            <td><strong>${r.student_name}</strong></td>
+                            <td>${(r.subject_name || '').toUpperCase()}</td>
+                            <td>${r.hall_name} / ${r.seat_number}</td>
+                            <td class="status-${r.attendance.toLowerCase().replace(" ", "-")}">${r.attendance}</td>
+                        </tr>
+                    `).join("");
+                }
+            } catch (err) {}
+        }
+    </script>
+</body>
+</html>

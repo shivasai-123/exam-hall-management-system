@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Manage Invigilators | EHMS</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="../css/style.css">
+</head>
+
+<body>
+    <nav class="navbar">
+        <div class="nav-brand">EHMS Admin</div>
+        <div class="nav-links">
+            <a href="admin-dashboard.html" class="nav-link">Dashboard</a>
+            <button onclick="logout()" class="btn btn-secondary">Logout</button>
+        </div>
+    </nav>
+
+    <main class="container">
+        <h2 style="margin-bottom: 2rem;">Manage Invigilators</h2>
+
+        <div class="grid-2">
+            <!-- Add Invigilator Form -->
+            <div class="card">
+                <h3>Add New Invigilator</h3>
+                <form id="add-invigilator-form" style="margin-top: 1.5rem;">
+                    <div class="form-group">
+                        <label class="form-label">Username</label>
+                        <input type="text" name="username" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Full Name</label>
+                        <input type="text" name="name" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Department</label>
+                        <input type="text" name="department" class="form-control">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Contact</label>
+                        <input type="text" name="contact" class="form-control">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Password</label>
+                        <input type="password" name="password" class="form-control"
+                            placeholder="Default: invigilator123">
+                    </div>
+                    <button type="submit" class="btn btn-primary" style="width: 100%;">Add Invigilator</button>
+                </form>
+            </div>
+
+            <!-- Invigilator List -->
+            <div class="card">
+                <h3>Existing Invigilators</h3>
+                <div class="table-container">
+                    <table id="invigilator-table">
+                        <thead>
+                            <tr>
+                                <th>Name</th>
+                                <th>Department</th>
+                                <th>Contact</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <!-- Populated by JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script src="../js/main.js"></script>
+    <script>
+        checkAuth('admin');
+
+        // Load Invigilators
+        async function loadInvigilators() {
+            const invigilators = await apiCall('/api/invigilators');
+            const tbody = document.querySelector('#invigilator-table tbody');
+            tbody.innerHTML = '';
+
+            if (invigilators.error) return;
+
+            invigilators.forEach(inv => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${inv.name} (${inv.username})</td>
+                    <td>${inv.department || '-'}</td>
+                    <td>${inv.contact || '-'}</td>
+                    <td>
+                        <button onclick="deleteInvigilator(${inv.id})" class="btn btn-secondary" style="padding: 0.25rem 0.5rem; font-size: 0.75rem; background: rgba(239, 68, 68, 0.2); border-color: rgba(239, 68, 68, 0.5); color: #fca5a5;">Delete</button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        // Add Invigilator
+        document.getElementById('add-invigilator-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const form = e.target;
+            const data = Object.fromEntries(new FormData(form).entries());
+
+            const result = await apiCall('/api/invigilators', 'POST', data);
+            if (result.message) {
+                form.reset();
+                loadInvigilators();
+            } else {
+                alert('Error submitting form');
+            }
+        });
+
+        // Delete Invigilator
+        async function deleteInvigilator(id) {
+            if (confirm('Are you sure?')) {
+                await apiCall(`/api/invigilators/${id}`, 'DELETE');
+                loadInvigilators();
+            }
+        }
+
+        loadInvigilators();
+    </script>
+</body>
+
+</html>

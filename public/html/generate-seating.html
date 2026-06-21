@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Generate Seating | EHMS</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="../css/style.css">
+</head>
+
+<body>
+    <nav class="navbar">
+        <div class="nav-brand">EHMS Admin</div>
+        <div class="nav-links">
+            <a href="admin-dashboard.html" class="nav-link">Dashboard</a>
+            <button onclick="logout()" class="btn btn-secondary">Logout</button>
+        </div>
+    </nav>
+
+    <main class="container" style="max-width: 600px;">
+        <h2 style="margin-bottom: 2rem; text-align: center;">Generate Seating Arrangement</h2>
+
+        <div class="card">
+            <p style="margin-bottom: 2rem; color: var(--text-muted); text-align: center;">
+                Select an exam to automatically allocate students to available halls based on capacity.
+            </p>
+
+            <form id="generate-form">
+                <div class="form-group">
+                    <label class="form-label">Select Exam</label>
+                    <select name="exam_id" id="exam-select" class="form-control" required>
+                        <option value="">Loading exams...</option>
+                    </select>
+                </div>
+
+                <div id="result-message" class="alert" style="display: none;"></div>
+
+                <button type="submit" class="btn btn-primary" style="width: 100%; padding: 1rem; font-size: 1.1rem;">
+                    🚀 Generate Allocation
+                </button>
+            </form>
+
+            <!-- Students List Section -->
+            <div id="students-section" style="display: none; margin-top: 2rem;">
+                <h3 style="margin-bottom: 1rem;">Assigned Students</h3>
+                <div id="students-list" style="max-height: 400px; overflow-y: auto;"></div>
+            </div>
+        </div>
+    </main>
+
+    <script src="../js/main.js"></script>
+    <script>
+        checkAuth('admin');
+
+        // Load Exams into dropdown
+        async function loadExams() {
+            const exams = await apiCall('/api/exams');
+            const select = document.getElementById('exam-select');
+            select.innerHTML = '<option value="">-- Select Exam --</option>';
+
+            if (exams.error) return;
+
+            exams.forEach(exam => {
+                const option = document.createElement('option');
+                option.value = exam.id;
+                option.innerText = `${exam.subject_name} (${exam.exam_date})`;
+                select.appendChild(option);
+            });
+        }
+
+        document.getElementById('generate-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const form = e.target;
+            const data = Object.fromEntries(new FormData(form).entries());
+            const msgDiv = document.getElementById('result-message');
+            const studentsSection = document.getElementById('students-section');
+
+            msgDiv.style.display = 'none';
+            msgDiv.className = 'alert';
+            studentsSection.style.display = 'none';
+
+            const result = await apiCall('/api/generate-seating', 'POST', data);
+
+            msgDiv.style.display = 'block';
+            if (result.message) {
+                msgDiv.className = 'alert alert-success';
+                msgDiv.innerText = result.message;
+
+                // Small delay to ensure data is committed
+                setTimeout(async () => {
+                    // Fetch and display the assigned students
+                    const seatingData = await apiCall(`/api/seating?exam_id=${data.exam_id}`);
+                    console.log('Seating Data:', seatingData);
+                    
+                    if (Array.isArray(seatingData) && seatingData.length > 0) {
+                        displayStudentsList(seatingData);
+                        studentsSection.style.display = 'block';
+                    } else {
+                        msgDiv.innerHTML += '<br>No students found in seating data.';
+                    }
+                }, 500);
+            } else {
+                msgDiv.className = 'alert alert-error';
+                msgDiv.innerText = result.error || 'Allocation failed';
+            }
+        });
+
+        function displayStudentsList(seatingData) {
+            const studentsList = document.getElementById('students-list');
+            
+            if (!seatingData || seatingData.length === 0) {
+                studentsList.innerHTML = '<p style="text-align: center; color: #999; padding: 20px;">No students assigned</p>';
+                return;
+            }
+
+            let html = '<table style="width: 100%; border-collapse: collapse; font-size: 0.95rem;">';
+            html += '<thead style="background-color: #f5f5f5; position: sticky; top: 0;"><tr>';
+            html += '<th style="padding: 12px; text-align: left; border-bottom: 2px solid #ddd; font-weight: 600;">Roll No</th>';
+            html += '<th style="padding: 12px; text-align: left; border-bottom: 2px solid #ddd; font-weight: 600;">Student Name</th>';
+            html += '<th style="padding: 12px; text-align: left; border-bottom: 2px solid #ddd; font-weight: 600;">Hall</th>';
+            html += '<th style="padding: 12px; text-align: left; border-bottom: 2px solid #ddd; font-weight: 600;">Seat Number</th>';
+            html += '</tr></thead><tbody>';
+
+            seatingData.forEach((student, index) => {
+                const bgColor = index % 2 === 0 ? '#ffffff' : '#f9f9f9';
+                html += `<tr style="background-color: ${bgColor}; border-bottom: 1px solid #eee;">`;
+                html += `<td style="padding: 12px; text-align: left;">${student.roll_no || 'N/A'}</td>`;
+                html += `<td style="padding: 12px; text-align: left; font-weight: 500;">${student.student_name || 'N/A'}</td>`;
+                html += `<td style="padding: 12px; text-align: left;">${student.hall_name || 'N/A'}</td>`;
+                html += `<td style="padding: 12px; text-align: left;"><span style="background-color: #e3f2fd; padding: 4px 8px; border-radius: 4px; font-weight: 600; color: #1976d2;">${student.seat_number || 'N/A'}</span></td>`;
+                html += `</tr>`;
+            });
+
+            html += '</tbody></table>';
+            studentsList.innerHTML = html;
+
+            // Add count at bottom
+            const countDiv = document.createElement('div');
+            countDiv.style.cssText = 'margin-top: 1rem; padding: 1rem; background-color: #f5f5f5; border-radius: 4px; text-align: center;';
+            countDiv.innerHTML = `<strong>Total Students Assigned: ${seatingData.length}</strong>`;
+            studentsList.parentNode.appendChild(countDiv);
+        }
+
+        loadExams();
+    </script>
+</body>
+
+</html>

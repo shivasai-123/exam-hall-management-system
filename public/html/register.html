@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Register | EHMS</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="../css/style.css">
+</head>
+
+<body>
+
+    <nav class="navbar">
+        <div class="nav-brand">EHMS Registration</div>
+        <div class="nav-links">
+            <a href="login.html" class="nav-link">Back to Login</a>
+        </div>
+    </nav>
+
+    <main class="container" style="max-width: 600px; margin-top: 2rem;">
+        <div class="card">
+            <h2 class="text-center" style="margin-bottom: 0.5rem;">Create Account</h2>
+            <p class="text-center" style="color: var(--text-muted); margin-bottom: 2rem;">Join the exam management
+                system</p>
+
+            <form id="register-form">
+                <!-- Common Fields -->
+                <div class="form-group">
+                    <label class="form-label">I am a...</label>
+                    <select name="role" id="role-select" class="form-control" required onchange="updateFormFields()">
+                        <option value="">-- Select Role --</option>
+                        <option value="student">Student</option>
+                        <option value="invigilator">Invigilator</option>
+                        <option value="admin">Administrator</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">Full Name</label>
+                    <input type="text" name="name" class="form-control" required>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">Email Address</label>
+                    <input type="email" name="email" class="form-control" required>
+                </div>
+
+                <!-- Student Specific -->
+                <div id="student-fields" style="display: none;">
+                    <div class="form-group">
+                        <label class="form-label">Roll Number</label>
+                        <input type="text" name="roll_no" class="form-control">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Department</label>
+                        <input type="text" name="department" class="form-control" id="dept-student">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Year / Semester</label>
+                        <input type="text" name="year_semester" class="form-control" placeholder="e.g. 3rd Year">
+                    </div>
+                </div>
+
+                <!-- Invigilator Specific -->
+                <div id="invigilator-fields" style="display: none;">
+                    <div class="form-group">
+                        <label class="form-label">Employee ID</label>
+                        <input type="text" name="employee_id" class="form-control">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Department</label>
+                        <!-- Re-using logic, but unique ID ensures no conflict if submitted? No, names collide. 
+                              Solution: Give different name attrs or use one name and handle in backend?
+                              Actually, simplest is one "department" field in form, or separate.
+                              To work with the controller which expects "department" for everyone:
+                              I will use one "Department" field visible for all, or ensure only the visible one sends data (hard with simple submit).
+                              Better: Use ONE "department" input if all roles need it. Admin usually doesn't need dept in basic apps but DB has it.
+                              Let's use one common Department field for Invigilator/Student if possible.
+                              Wait, Admin has Designation.
+                              Let's check schema: Students have dept, Users have dept. So common field works.
+                         -->
+                        <input type="text" name="department_invig" class="form-control" id="dept-invig"
+                            onchange="syncDept(this)">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Phone Number</label>
+                        <input type="text" name="phone" class="form-control">
+                    </div>
+                </div>
+
+                <!-- Admin Specific -->
+                <div id="admin-fields" style="display: none;">
+                    <div class="form-group">
+                        <label class="form-label">Admin ID</label>
+                        <input type="text" name="admin_id" class="form-control">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Designation</label>
+                        <input type="text" name="designation" class="form-control" placeholder="e.g. Dean, Coordinator">
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">Password</label>
+                    <input type="password" name="password" class="form-control" required>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">Confirm Password</label>
+                    <input type="password" name="confirm_password" class="form-control" required>
+                </div>
+
+                <button type="submit" class="btn btn-primary" style="width: 100%;">Create Account</button>
+            </form>
+
+            <div class="mt-4 text-center text-sm">
+                <p>Already have an account? <a href="login.html">Sign In</a></p>
+            </div>
+        </div>
+    </main>
+
+    <script src="../js/main.js"></script>
+    <script>
+        function updateFormFields() {
+            const role = document.getElementById('role-select').value;
+            document.getElementById('student-fields').style.display = (role === 'student') ? 'block' : 'none';
+            document.getElementById('invigilator-fields').style.display = (role === 'invigilator') ? 'block' : 'none';
+            document.getElementById('admin-fields').style.display = (role === 'admin') ? 'block' : 'none';
+
+            // Handle Department field overlap
+            // We'll leave the Student 'department' text input active.
+            // If Invigilator, we show 'department_invig'.
+            // In backend, check which one was sent or use JS to populate a hidden 'department' field.
+            // Strategy: Let's clean this up. Form submission in JS will consolidate.
+        }
+
+        // Helper to sync department inputs or handle via JS submit
+        // Actually, let's just handle it in the submit listener below.
+
+        document.getElementById('register-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const form = e.target;
+            const formData = new FormData(form);
+            const data = Object.fromEntries(formData.entries());
+
+            // Fix Department Field: If invigilator, map department_invig to department
+            if (data.role === 'invigilator') {
+                data.department = data.department_invig;
+            }
+            // For student, 'department' is already there.
+
+            // Send to register endpoint
+            const result = await apiCall('/api/auth/register', 'POST', data);
+
+            if (result.message) {
+                alert(result.message + '\n\nRedirecting to login page...');
+                // Clear the form before redirecting
+                form.reset();
+                // Reset display of role-specific fields
+                document.getElementById('student-fields').style.display = 'none';
+                document.getElementById('invigilator-fields').style.display = 'none';
+                document.getElementById('admin-fields').style.display = 'none';
+                document.getElementById('role-select').value = '';
+                // Redirect to login page
+                setTimeout(() => {
+                    window.location.href = 'auth.html';
+                }, 1000);
+            } else {
+                alert(result.error || 'Registration failed');
+            }
+        });
+    </script>
+</body>
+
+</html>

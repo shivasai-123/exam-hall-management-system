@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Invigilator Login | EHMS</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="../css/style.css">
+</head>
+
+<body style="justify-content: center; align-items: center;">
+
+    <div class="container" style="max-width: 400px;">
+        <div class="card">
+            <h2 style="text-align: center; margin-bottom: 2rem;">Invigilator Login</h2>
+            <form id="invigilator-login-form">
+                <input type="hidden" name="role" value="invigilator">
+                <div class="form-group">
+                    <label class="form-label">Username</label>
+                    <input type="text" name="username" class="form-control" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Password</label>
+                    <input type="password" name="password" class="form-control" required>
+                </div>
+                <button type="submit" class="btn btn-primary" style="width: 100%;">Login</button>
+            </form>
+            <div style="margin-top: 1.5rem; text-align: center;">
+                <a href="index.html" style="color: var(--primary-color);">Back to Home</a>
+            </div>
+        </div>
+    </div>
+
+    <script src="../js/main.js"></script>
+    <script>
+        handleLogin('invigilator-login-form', '/api/auth/login');
+    </script>
+</body>
+
+</html>

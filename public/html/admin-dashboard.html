@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Dashboard | EHMS</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="../css/style.css">
+    <style>
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+            gap: 1.5rem;
+            margin-top: 2rem;
+        }
+
+        .dash-card {
+            text-align: center;
+            padding: 2rem;
+            cursor: pointer;
+            text-decoration: none;
+            color: inherit;
+        }
+
+        .dash-icon {
+            font-size: 2.5rem;
+            margin-bottom: 1rem;
+            display: block;
+        }
+    </style>
+</head>
+
+<body>
+
+    <nav class="navbar">
+        <div class="nav-brand">EHMS Admin</div>
+        <div class="nav-links" style="align-items: center;">
+            <span id="user-display" style="color: white; margin-right: 1rem;"></span>
+            <button onclick="logout()" class="btn btn-secondary"
+                style="padding: 0.5rem 1rem; font-size: 0.875rem;">Logout</button>
+        </div>
+    </nav>
+
+    <main class="container">
+        <h1>Dashboard</h1>
+        <p style="color: var(--text-muted);">Manage exams, halls, and seating arrangements.</p>
+
+        <div class="dashboard-grid">
+            <a href="manage-exams.html" class="card dash-card">
+                <span class="dash-icon">📅</span>
+                <h3>Manage Exams</h3>
+            </a>
+            <a href="manage-halls.html" class="card dash-card">
+                <span class="dash-icon">🏢</span>
+                <h3>Manage Halls</h3>
+            </a>
+            <a href="manage-students.html" class="card dash-card">
+                <span class="dash-icon">🎓</span>
+                <h3>Manage Students</h3>
+            </a>
+            <a href="manage-invigilators.html" class="card dash-card">
+                <span class="dash-icon">👨‍🏫</span>
+                <h3>Invigilators</h3>
+            </a>
+            <a href="generate-seating.html" class="card dash-card">
+                <span class="dash-icon">⚡</span>
+                <h3>Generate Seating</h3>
+            </a>
+            <a href="#" class="card dash-card" style="opacity: 0.6;">
+                <span class="dash-icon">📈</span>
+                <h3>Reports (Coming Soon)</h3>
+            </a>
+        </div>
+    </main>
+
+    <script src="../js/main.js"></script>
+    <script>
+        checkAuth('admin');
+    </script>
+</body>
+
+</html>
