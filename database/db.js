@@ -141,6 +141,36 @@ function initDb() {
             FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE
         )`);
 
+        // Notice Board / Announcements Table (Phase 2)
+        db.run(`CREATE TABLE IF NOT EXISTS notices (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            message TEXT NOT NULL,
+            audience TEXT NOT NULL DEFAULT 'ALL' CHECK(audience IN ('ALL', 'student', 'invigilator')),
+            priority TEXT NOT NULL DEFAULT 'Normal' CHECK(priority IN ('Normal', 'Important', 'Urgent')),
+            created_by INTEGER,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+        )`);
+
+        // Invigilator Duty Swap Requests Table (Phase 2)
+        db.run(`CREATE TABLE IF NOT EXISTS duty_swaps (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            assignment_id INTEGER NOT NULL,
+            requester_id INTEGER NOT NULL,
+            suggested_invigilator_id INTEGER,
+            assigned_invigilator_id INTEGER,
+            reason TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'Pending' CHECK(status IN ('Pending', 'Approved', 'Rejected')),
+            admin_note TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            resolved_at DATETIME,
+            FOREIGN KEY (assignment_id) REFERENCES assignments(id) ON DELETE CASCADE,
+            FOREIGN KEY (requester_id) REFERENCES users(id) ON DELETE CASCADE,
+            FOREIGN KEY (suggested_invigilator_id) REFERENCES users(id) ON DELETE SET NULL,
+            FOREIGN KEY (assigned_invigilator_id) REFERENCES users(id) ON DELETE SET NULL
+        )`);
+
         // Backward-compatible migrations for older database files
         const columnsToAdd = [
             { table: 'users', col: 'email TEXT' },
@@ -178,6 +208,9 @@ function initDb() {
         db.run('CREATE INDEX IF NOT EXISTS idx_results_student ON results(student_id)');
         db.run('CREATE INDEX IF NOT EXISTS idx_queries_student ON queries(student_id)');
         db.run('CREATE INDEX IF NOT EXISTS idx_exams_date ON exams(exam_date)');
+        db.run('CREATE INDEX IF NOT EXISTS idx_notices_audience ON notices(audience)');
+        db.run('CREATE INDEX IF NOT EXISTS idx_duty_swaps_status ON duty_swaps(status)');
+        db.run('CREATE INDEX IF NOT EXISTS idx_duty_swaps_requester ON duty_swaps(requester_id)');
 
         // Seed default admin if none exists
         const adminUsername = process.env.DEFAULT_ADMIN_USERNAME || 'admin';

@@ -103,6 +103,7 @@ router.get('/stats', checkAdmin, controller.getStats);
 router.get('/exams', checkAuth, controller.getExams);
 router.get('/exams/:id/readiness', checkAdmin, controller.getExamReadiness);
 router.post('/exams', checkAdmin, controller.addExam);
+router.post('/exams/bulk-import', checkAdmin, sheetUpload.single('excel'), controller.bulkImportExams);
 router.put('/exams/:id', checkAdmin, controller.updateExam);
 router.delete('/exams/:id', checkAdmin, controller.deleteExam);
 
@@ -125,12 +126,21 @@ router.post('/students/bulk-import', checkAdmin, sheetUpload.single('excel'), co
 
 // --- INVIGILATOR MANAGEMENT ---
 router.get('/invigilators', checkAdmin, controller.getInvigilators);
+router.get('/invigilators/peers', checkAdminOrInvig, controller.getInvigilatorPeers);
 router.post('/invigilators', checkAdmin, controller.addInvigilator);
 router.put('/invigilators/:id', checkAdmin, controller.updateInvigilator);
 router.delete('/invigilators/:id', checkAdmin, controller.deleteInvigilator);
 
-// --- ASSIGNMENTS ---
+// --- ASSIGNMENTS & DUTY SWAPS ---
 router.get('/assignments', checkAdminOrInvig, controller.getAssignments);
+router.get('/export-duty-order', checkAdminOrInvig, controller.exportDutyOrderPDF);
+router.get('/duty-swaps', checkAdminOrInvig, controller.getDutySwaps);
+router.get('/duty-swaps/:id/candidates', checkAdmin, controller.getSwapCandidates);
+router.post('/duty-swaps', checkAdminOrInvig, controller.requestDutySwap);
+router.post('/duty-swaps/:id/resolve', checkAdmin, controller.resolveDutySwap);
+
+// --- SAMPLE EXCEL TEMPLATES ---
+router.get('/templates/:type', checkAdmin, controller.downloadTemplate);
 
 // --- SEATING, ATTENDANCE & EXPORTS ---
 router.post('/generate-seating', checkAdmin, controller.generateSeating);
@@ -145,7 +155,14 @@ router.get('/export-hall-ticket', checkAuth, controller.exportHallTicketPDF);
 // --- RESULTS ---
 router.get('/results', checkAuth, controller.getResults);
 router.post('/results', checkAdmin, controller.addResult);
+router.post('/results/bulk-import', checkAdmin, sheetUpload.single('excel'), controller.bulkImportResults);
 router.delete('/results/:id', checkAdmin, controller.deleteResult);
+
+// --- NOTICE BOARD / ANNOUNCEMENTS ---
+router.get('/notices', checkAuth, controller.getNotices);
+router.post('/notices', checkAdmin, controller.addNotice);
+router.put('/notices/:id', checkAdmin, controller.updateNotice);
+router.delete('/notices/:id', checkAdmin, controller.deleteNotice);
 
 // --- HELP DESK QUERIES ---
 router.get('/queries', checkAuth, controller.getQueries);

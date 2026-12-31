@@ -1050,3 +1050,42 @@ footer {
     border-color: #fde68a;
     color: #92400e;
 }
+
+
+/* --- PHASE 2: NOTICES, DUTY SWAPS & TEMPLATES --- */
+.notice-card {
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-left: 5px solid #2563eb;
+    border-radius: 10px;
+    padding: 0.9rem 1.1rem;
+    margin-bottom: 0.75rem;
+}
+.notice-card.priority-urgent {
+    border-left-color: #dc2626;
+    background: #fef2f2;
+}
+.notice-card.priority-important {
+    border-left-color: #d97706;
+    background: #fffbeb;
+}
+.notice-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.35rem;
+}
+.duty-item-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    padding: 0.45rem 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+}
+.duty-item-row:last-child {
+    border-bottom: none;
+}

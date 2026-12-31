@@ -40,6 +40,8 @@
                     <div class="stat-card"><div class="stat-label">Invigilators</div><div class="stat-value" id="stat-invigilators">-</div></div>
                     <div class="stat-card stat-info"><div class="stat-label">Seated Rows</div><div class="stat-value" id="stat-seating">-</div></div>
                     <div class="stat-card stat-warning"><div class="stat-label">Pending Queries</div><div class="stat-value" id="stat-queries">-</div></div>
+                    <div class="stat-card stat-danger"><div class="stat-label">Pending Swaps</div><div class="stat-value" id="stat-swaps">-</div></div>
+                    <div class="stat-card"><div class="stat-label">Notices</div><div class="stat-value" id="stat-notices">-</div></div>
                 </div>
 
                 <div class="dashboard-grid">
@@ -83,6 +85,16 @@
                         <h3>Help Desk</h3>
                         <p class="text-muted">Resolve student queries</p>
                     </div>
+                    <div class="card dash-card" onclick="navigate('manage-notices')">
+                        <div class="dash-icon">📢</div>
+                        <h3>Notice Board</h3>
+                        <p class="text-muted">Post &amp; broadcast circulars</p>
+                    </div>
+                    <div class="card dash-card" onclick="navigate('duty-swaps')">
+                        <div class="dash-icon">🔄</div>
+                        <h3>Duty Swaps</h3>
+                        <p class="text-muted">Review invigilator swaps</p>
+                    </div>
                 </div>
             </div>
 
@@ -101,6 +113,16 @@
                 </div>
 
                 <div class="dashboard-grid" style="grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); align-items: start;">
+                    <div class="card" style="grid-column: 1 / -1;">
+                        <div class="section-header">
+                            <h3 style="margin:0;">📢 Notice Board &amp; Exam Circulars</h3>
+                            <button class="btn btn-secondary btn-sm" onclick="loadPortalNotices('student-notices-container')">Refresh</button>
+                        </div>
+                        <div id="student-notices-container">
+                            <p class="text-muted">Loading notices...</p>
+                        </div>
+                    </div>
+
                     <div class="card">
                         <h3 style="margin-bottom: 1rem;">📅 Exam Schedule &amp; Seating</h3>
                         <div id="student-seating-container">
@@ -162,10 +184,31 @@
 
             <!-- INVIGILATOR PORTAL -->
             <div id="invigilator-view" style="display: none;">
-                <div id="invig-duty-banner" class="student-hero" style="padding: 1.5rem; display:none;">
-                    <div class="student-hero-info">
-                        <p style="font-size: 0.8rem; font-weight: 700; text-transform: uppercase; margin: 0; opacity: 0.85;">My Assigned Duties</p>
-                        <div id="duty-list" class="mt-2"></div>
+                <div id="invig-duty-banner" class="student-hero" style="padding: 1.5rem; display:none; flex-direction:column; align-items:stretch;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:0.5rem;">
+                        <p style="font-size: 0.85rem; font-weight: 700; text-transform: uppercase; margin: 0; opacity: 0.9;">My Assigned Duties</p>
+                        <a href="/api/export-duty-order" target="_blank" class="btn btn-secondary btn-sm" style="font-weight:700;">📥 Download Duty Order PDF</a>
+                    </div>
+                    <div id="duty-list"></div>
+                </div>
+
+                <div class="card">
+                    <div class="section-header">
+                        <h3 style="margin:0;">📢 Announcements &amp; Circulars</h3>
+                        <button class="btn btn-secondary btn-sm" onclick="loadPortalNotices('invig-notices-container')">Refresh</button>
+                    </div>
+                    <div id="invig-notices-container">
+                        <p class="text-muted">Loading notices...</p>
+                    </div>
+                </div>
+
+                <div id="invig-swaps-card" class="card">
+                    <div class="section-header">
+                        <h3 style="margin:0;">🔄 My Duty Swap Requests</h3>
+                        <button class="btn btn-secondary btn-sm" onclick="loadInvigSwaps()">Refresh</button>
+                    </div>
+                    <div id="invig-swaps-container">
+                        <p class="text-muted">No duty swap requests submitted yet.</p>
                     </div>
                 </div>
 
@@ -277,7 +320,12 @@
         <div id="section-manage-exams" class="section-container">
             <div class="section-header">
                 <h2>Manage Exams</h2>
-                <button onclick="navigate('dashboard')" class="btn btn-secondary">← Back</button>
+                <div class="toolbar">
+                    <a href="/api/templates/exams" class="btn btn-secondary btn-sm">📥 Sample Template</a>
+                    <button onclick="document.getElementById('bulk-exams-input').click()" class="btn btn-secondary btn-sm">Bulk Import (Excel/CSV)</button>
+                    <input type="file" id="bulk-exams-input" style="display:none" accept=".xlsx,.xls,.csv" onchange="bulkImportExams()">
+                    <button onclick="navigate('dashboard')" class="btn btn-secondary">← Back</button>
+                </div>
             </div>
             <div class="card">
                 <h3 id="exam-form-title" style="margin-bottom: 1rem;">Add New Exam</h3>
@@ -348,7 +396,8 @@
             <div class="section-header">
                 <h2>Manage Students</h2>
                 <div class="toolbar">
-                    <button onclick="document.getElementById('bulk-import-input').click()" class="btn btn-secondary">Bulk Import (Excel/CSV)</button>
+                    <a href="/api/templates/students" class="btn btn-secondary btn-sm">📥 Sample Template</a>
+                    <button onclick="document.getElementById('bulk-import-input').click()" class="btn btn-secondary btn-sm">Bulk Import (Excel/CSV)</button>
                     <input type="file" id="bulk-import-input" style="display:none" accept=".xlsx,.xls,.csv" onchange="bulkImport()">
                     <button onclick="navigate('dashboard')" class="btn btn-secondary">← Back</button>
                 </div>
@@ -479,7 +528,10 @@
             </div>
 
             <div class="card mt-4">
-                <h3 style="margin-bottom: 1rem;">Saved Invigilator Assignments</h3>
+                <div class="section-header">
+                    <h3 style="margin:0;">Saved Invigilator Assignments</h3>
+                    <a href="/api/export-duty-order" target="_blank" class="btn btn-secondary btn-sm">📥 Download All Duty Orders PDF</a>
+                </div>
                 <div class="table-container">
                     <table>
                         <thead>
@@ -497,7 +549,12 @@
         <div id="section-manage-results" class="section-container">
             <div class="section-header">
                 <h2>Result Portal (Management)</h2>
-                <button onclick="navigate('dashboard')" class="btn btn-secondary">← Back</button>
+                <div class="toolbar">
+                    <a href="/api/templates/results" class="btn btn-secondary btn-sm">📥 Sample Template</a>
+                    <button onclick="document.getElementById('bulk-results-input').click()" class="btn btn-secondary btn-sm">Bulk Import Marks (Excel/CSV)</button>
+                    <input type="file" id="bulk-results-input" style="display:none" accept=".xlsx,.xls,.csv" onchange="bulkImportResults()">
+                    <button onclick="navigate('dashboard')" class="btn btn-secondary">← Back</button>
+                </div>
             </div>
             <div class="card">
                 <h3 style="margin-bottom: 1rem;">Publish / Update Result</h3>
@@ -505,10 +562,11 @@
                     <div class="grid-3">
                         <div class="form-group"><label class="form-label">Student *</label><select id="result-student-select" name="student_id" class="form-control" required></select></div>
                         <div class="form-group"><label class="form-label">Exam *</label><select id="result-exam-select" name="exam_id" class="form-control" required></select></div>
-                        <div class="form-group"><label class="form-label">Marks (0-100) *</label><input type="number" name="marks" min="0" max="100" class="form-control" required></div>
-                        <div class="form-group"><label class="form-label">Grade</label><input type="text" name="grade" class="form-control" placeholder="e.g. A+"></div>
+                        <div class="form-group"><label class="form-label">Marks (0-100) *</label><input id="result-marks-input" type="number" name="marks" min="0" max="100" class="form-control" oninput="previewAutoGrade()" required></div>
+                        <div class="form-group"><label class="form-label">Grade (blank = auto)</label><input id="result-grade-input" type="text" name="grade" class="form-control" placeholder="Auto (O, A+, A, B+, B, C, F)"></div>
                         <div class="form-group"><label class="form-label">Remarks</label><input type="text" name="remarks" class="form-control" placeholder="Optional"></div>
                     </div>
+                    <p class="text-muted" style="font-size:0.8rem; margin-bottom:0.75rem;">Tip: Bulk Excel imports also use the selected Exam above as a fallback if the sheet omits Subject Code, and auto-calculate grades when Grade is blank.</p>
                     <button type="submit" class="btn btn-primary">Publish Result</button>
                 </form>
             </div>
@@ -532,9 +590,114 @@
                 <p class="text-center text-muted">No active queries.</p>
             </div>
         </div>
+
+        <!-- MANAGE NOTICES (Admin) -->
+        <div id="section-manage-notices" class="section-container">
+            <div class="section-header">
+                <h2>Notice Board &amp; Announcements</h2>
+                <button onclick="navigate('dashboard')" class="btn btn-secondary">← Back</button>
+            </div>
+            <div class="card">
+                <h3 id="notice-form-title" style="margin-bottom: 1rem;">Post Announcement</h3>
+                <form id="add-notice-form">
+                    <input type="hidden" id="notice-edit-id">
+                    <div class="grid-3">
+                        <div class="form-group"><label class="form-label">Title *</label><input type="text" name="title" class="form-control" placeholder="e.g. Revised Hall Timing" required></div>
+                        <div class="form-group">
+                            <label class="form-label">Target Audience</label>
+                            <select name="audience" class="form-control">
+                                <option value="ALL">All (Students &amp; Invigilators)</option>
+                                <option value="student">Students Only</option>
+                                <option value="invigilator">Invigilators Only</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Priority</label>
+                            <select name="priority" class="form-control">
+                                <option value="Normal">Normal</option>
+                                <option value="Important">Important</option>
+                                <option value="Urgent">Urgent</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Message *</label>
+                        <textarea name="message" class="form-control" rows="3" required></textarea>
+                    </div>
+                    <div id="notice-email-wrap" class="form-group" style="display:flex; align-items:center; gap:0.5rem;">
+                        <input type="checkbox" id="notice-send-email" name="send_email" style="width:auto;">
+                        <label for="notice-send-email" style="margin:0; font-size:0.9rem;">Also broadcast via email (if SMTP is configured)</label>
+                    </div>
+                    <div class="toolbar">
+                        <button type="submit" id="notice-submit-btn" class="btn btn-primary">Post Notice</button>
+                        <button type="button" id="notice-cancel-btn" class="btn btn-secondary" style="display:none;" onclick="resetEditForm('notice')">Cancel</button>
+                    </div>
+                </form>
+            </div>
+            <div id="admin-notices-list">
+                <p class="text-center text-muted">No notices posted yet.</p>
+            </div>
+        </div>
+
+        <!-- DUTY SWAPS (Admin) -->
+        <div id="section-duty-swaps" class="section-container">
+            <div class="section-header">
+                <h2>Invigilator Duty Swap Requests</h2>
+                <button onclick="navigate('dashboard')" class="btn btn-secondary">← Back</button>
+            </div>
+            <div id="admin-swaps-list">
+                <p class="text-center text-muted">No swap requests yet.</p>
+            </div>
+        </div>
     </main>
 
     <!-- MODALS -->
+    <div id="swap-request-modal" class="modal">
+        <div class="modal-content">
+            <h3>Request Duty Swap</h3>
+            <div id="swap-duty-summary" style="background:#f8fafc;padding:0.85rem;border-radius:8px;margin:1rem 0;border:1px solid #e2e8f0;"></div>
+            <form id="invig-swap-form">
+                <input type="hidden" id="swap-assignment-id">
+                <div class="form-group">
+                    <label class="form-label">Suggested Replacement (Optional)</label>
+                    <select id="swap-suggested-select" class="form-control">
+                        <option value="">-- Let Admin Choose --</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Reason for Swap *</label>
+                    <textarea id="swap-reason-input" class="form-control" rows="3" placeholder="e.g. Medical leave or schedule conflict" required></textarea>
+                </div>
+                <div class="toolbar" style="justify-content: flex-end;">
+                    <button type="button" class="btn btn-secondary" onclick="closeModal('swap-request-modal')">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Submit Request</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div id="swap-resolve-modal" class="modal">
+        <div class="modal-content">
+            <h3>Review Duty Swap Request</h3>
+            <div id="swap-resolve-detail" style="background:#f8fafc;padding:0.9rem;border-radius:8px;margin:1rem 0;border:1px solid #e2e8f0;"></div>
+            <form id="admin-swap-resolve-form">
+                <input type="hidden" id="resolve-swap-id">
+                <div class="form-group">
+                    <label class="form-label">Replacement Invigilator (conflict-checked)</label>
+                    <select id="swap-replacement-select" class="form-control"></select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Admin Note (optional)</label>
+                    <input type="text" id="swap-admin-note" class="form-control" placeholder="Reason / instructions">
+                </div>
+                <div class="toolbar" style="justify-content: flex-end;">
+                    <button type="button" class="btn btn-secondary" onclick="closeModal('swap-resolve-modal')">Cancel</button>
+                    <button type="button" class="btn btn-danger" onclick="submitSwapResolution('reject')">Reject</button>
+                    <button type="button" class="btn btn-primary" onclick="submitSwapResolution('approve')">Approve &amp; Reassign</button>
+                </div>
+            </form>
+        </div>
+    </div>
     <div id="query-modal" class="modal">
         <div class="modal-content">
             <h3>Raise New Query</h3>
@@ -599,13 +762,13 @@
 
     <script>
         let currentSession = null;
-        window.cachedData = { exams: [], halls: [], students: [], invigilators: [], queries: [] };
+        window.cachedData = { exams: [], halls: [], students: [], invigilators: [], queries: [], notices: [], assignments: [], swaps: [] };
 
         function openModal(id) { document.getElementById(id).style.display = 'block'; }
         function closeModal(id) { document.getElementById(id).style.display = 'none'; }
 
         function navigate(sectionId, updateHash = true) {
-            const adminOnly = ['manage-exams', 'manage-halls', 'manage-students', 'manage-invigilators', 'generate-seating', 'reports', 'manage-results', 'help-desk-admin'];
+            const adminOnly = ['manage-exams', 'manage-halls', 'manage-students', 'manage-invigilators', 'generate-seating', 'reports', 'manage-results', 'help-desk-admin', 'manage-notices', 'duty-swaps'];
             if (adminOnly.includes(sectionId) && currentSession && currentSession.role !== 'admin') {
                 sectionId = 'dashboard';
             }
@@ -650,10 +813,13 @@
                 loadStudentSeating();
                 loadStudentResults();
                 loadStudentQueries();
+                loadPortalNotices('student-notices-container');
             } else if (role === 'invigilator') {
                 document.getElementById('invigilator-view').style.display = 'block';
                 await loadInvigExamOptions();
+                loadPortalNotices('invig-notices-container');
                 loadInvigAssignments();
+                loadInvigSwaps();
                 loadInvigSeating();
             }
 
@@ -672,6 +838,8 @@
             document.getElementById('stat-invigilators').textContent = stats.invigilators;
             document.getElementById('stat-seating').textContent = stats.seating_allocations;
             document.getElementById('stat-queries').textContent = stats.pending_queries;
+            document.getElementById('stat-swaps').textContent = stats.pending_swaps ?? 0;
+            document.getElementById('stat-notices').textContent = stats.active_notices ?? 0;
         }
 
         function renderSummaryCards(containerId, data) {
@@ -824,14 +992,18 @@
                 }
             } else if (section === 'help-desk-admin') {
                 loadAdminQueries();
+            } else if (section === 'manage-notices') {
+                loadAdminNotices();
+            } else if (section === 'duty-swaps') {
+                loadAdminSwaps();
             }
         }
 
         // --- EDIT HELPERS ---
         function resetEditForm(type) {
-            const formMap = { exam: 'add-exam-form', hall: 'add-hall-form', student: 'add-student-form', invig: 'add-invig-form' };
-            const titleMap = { exam: 'Add New Exam', hall: 'Add New Hall', student: 'Add New Student', invig: 'Add New Invigilator' };
-            const btnMap = { exam: 'Add Exam', hall: 'Add Hall', student: 'Add Student', invig: 'Add Invigilator' };
+            const formMap = { exam: 'add-exam-form', hall: 'add-hall-form', student: 'add-student-form', invig: 'add-invig-form', notice: 'add-notice-form' };
+            const titleMap = { exam: 'Add New Exam', hall: 'Add New Hall', student: 'Add New Student', invig: 'Add New Invigilator', notice: 'Post Announcement' };
+            const btnMap = { exam: 'Add Exam', hall: 'Add Hall', student: 'Add Student', invig: 'Add Invigilator', notice: 'Post Notice' };
 
             document.getElementById(formMap[type]).reset();
             document.getElementById(`${type}-edit-id`).value = '';
@@ -839,6 +1011,7 @@
             document.getElementById(`${type}-submit-btn`).textContent = btnMap[type];
             document.getElementById(`${type}-cancel-btn`).style.display = 'none';
             if (type === 'invig') document.getElementById('invig-password-group').style.display = 'block';
+            if (type === 'notice') document.getElementById('notice-email-wrap').style.display = 'flex';
         }
 
         function editExam(id) {
@@ -967,6 +1140,57 @@
             } catch (err) {
                 showToast('Import failed due to a network error.', 'error');
             }
+        }
+
+        async function bulkImportExams() {
+            const fileInput = document.getElementById('bulk-exams-input');
+            if (!fileInput.files[0]) return;
+            const formData = new FormData();
+            formData.append('excel', fileInput.files[0]);
+            try {
+                const res = await fetch('/api/exams/bulk-import', { method: 'POST', body: formData, credentials: 'same-origin' });
+                const result = await res.json();
+                fileInput.value = '';
+                if (!res.ok || result.error) return showToast(result.error || 'Exam import failed.', 'error', 5000);
+                showToast(result.message, result.skipped_count ? 'warning' : 'success', 5000);
+                loadSectionData('manage-exams');
+                loadAdminStats();
+            } catch (err) {
+                showToast('Exam import failed due to a network error.', 'error');
+            }
+        }
+
+        async function bulkImportResults() {
+            const fileInput = document.getElementById('bulk-results-input');
+            if (!fileInput.files[0]) return;
+            const formData = new FormData();
+            formData.append('excel', fileInput.files[0]);
+            const defaultExamId = document.getElementById('result-exam-select')?.value;
+            if (defaultExamId) formData.append('exam_id', defaultExamId);
+            try {
+                const res = await fetch('/api/results/bulk-import', { method: 'POST', body: formData, credentials: 'same-origin' });
+                const result = await res.json();
+                fileInput.value = '';
+                if (!res.ok || result.error) return showToast(result.error || 'Results import failed.', 'error', 5000);
+                showToast(result.message, result.skipped_count ? 'warning' : 'success', 5000);
+                loadSectionData('manage-results');
+                loadAdminStats();
+            } catch (err) {
+                showToast('Results import failed due to a network error.', 'error');
+            }
+        }
+
+        function previewAutoGrade() {
+            const marksEl = document.getElementById('result-marks-input');
+            const gradeEl = document.getElementById('result-grade-input');
+            const val = marksEl.value;
+            if (val === '' || Number.isNaN(Number(val))) {
+                gradeEl.placeholder = 'Auto (O, A+, A, B+, B, C, F)';
+                return;
+            }
+            const s = Number(val);
+            const g = s >= 90 ? 'O' : s >= 80 ? 'A+' : s >= 70 ? 'A' : s >= 60 ? 'B+' : s >= 50 ? 'B' : s >= 40 ? 'C' : 'F';
+            gradeEl.placeholder = `Auto: ${g}`;
         }
 
         async function uploadMedia(type) {
@@ -1405,12 +1629,249 @@
 
         async function loadInvigAssignments() {
             const assignments = await apiCall('/api/assignments');
+            const banner = document.getElementById('invig-duty-banner');
             if (!assignments.error && assignments.length > 0) {
-                document.getElementById('invig-duty-banner').style.display = 'flex';
-                document.getElementById('duty-list').innerHTML = assignments.map(a =>
-                    `<div style="margin-top:0.35rem;"><strong>${escapeHtml(a.hall_name)}</strong> — ${escapeHtml(a.subject_name)} (${escapeHtml(a.exam_date)}, ${escapeHtml(a.start_time)}–${escapeHtml(a.end_time)})</div>`
-                ).join('');
+                window.cachedData.assignments = assignments;
+                banner.style.display = 'flex';
+                document.getElementById('duty-list').innerHTML = assignments.map(a => `
+                    <div class="duty-item-row">
+                        <div>
+                            <strong>${escapeHtml(a.hall_name)}</strong> — ${escapeHtml(a.subject_name)}
+                            (${escapeHtml(a.exam_date)}, ${escapeHtml(a.start_time)}–${escapeHtml(a.end_time)})
+                        </div>
+                        <button class="btn btn-secondary btn-sm" onclick="openSwapRequestModal(${a.id})">Request Swap</button>
+                    </div>
+                `).join('');
+            } else {
+                banner.style.display = 'none';
             }
+        }
+
+        // --- PHASE 2: NOTICES & DUTY SWAPS ---
+        async function loadPortalNotices(containerId) {
+            const container = document.getElementById(containerId);
+            if (!container) return;
+            const notices = await apiCall('/api/notices');
+            if (notices.error) {
+                container.innerHTML = `<p class="text-muted">${escapeHtml(notices.error)}</p>`;
+                return;
+            }
+            if (!notices.length) {
+                container.innerHTML = '<p class="text-muted">No announcements at this time.</p>';
+                return;
+            }
+            container.innerHTML = notices.map(n => {
+                const prioClass = n.priority === 'Urgent' ? 'priority-urgent' : n.priority === 'Important' ? 'priority-important' : '';
+                const badgeClass = n.priority === 'Urgent' ? 'badge-danger' : n.priority === 'Important' ? 'badge-warning' : 'badge-info';
+                return `
+                    <div class="notice-card ${prioClass}">
+                        <div class="notice-meta">
+                            <strong>${escapeHtml(n.title)}</strong>
+                            <span class="${badgeClass}">${escapeHtml(n.priority)}</span>
+                        </div>
+                        <div style="font-size:0.9rem;color:#334155;white-space:pre-line;">${escapeHtml(n.message)}</div>
+                        <div class="text-muted" style="font-size:0.75rem;margin-top:0.35rem;">Posted ${escapeHtml((n.created_at || '').slice(0, 16).replace('T', ' '))}</div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        async function loadAdminNotices() {
+            const notices = await apiCall('/api/notices');
+            const list = document.getElementById('admin-notices-list');
+            if (notices.error) return showToast(notices.error, 'error');
+            window.cachedData.notices = notices;
+            if (!notices.length) {
+                list.innerHTML = '<p class="text-center text-muted">No notices posted yet.</p>';
+                return;
+            }
+            list.innerHTML = notices.map(n => {
+                const prioClass = n.priority === 'Urgent' ? 'priority-urgent' : n.priority === 'Important' ? 'priority-important' : '';
+                const badgeClass = n.priority === 'Urgent' ? 'badge-danger' : n.priority === 'Important' ? 'badge-warning' : 'badge-info';
+                return `
+                    <div class="notice-card ${prioClass}">
+                        <div class="notice-meta">
+                            <div>
+                                <strong>${escapeHtml(n.title)}</strong>
+                                <span class="${badgeClass}" style="margin-left:0.4rem;">${escapeHtml(n.priority)}</span>
+                                <span class="badge-neutral" style="margin-left:0.25rem;">Audience: ${escapeHtml(n.audience)}</span>
+                            </div>
+                            <div class="table-actions">
+                                <button class="btn btn-secondary btn-sm" onclick="editNotice(${n.id})">Edit</button>
+                                <button class="btn btn-danger btn-sm" onclick="deleteItem('notices', ${n.id}, 'manage-notices')">Delete</button>
+                            </div>
+                        </div>
+                        <div style="font-size:0.9rem;color:#334155;white-space:pre-line;">${escapeHtml(n.message)}</div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function editNotice(id) {
+            const n = window.cachedData.notices.find(x => x.id === id);
+            if (!n) return;
+            const form = document.getElementById('add-notice-form');
+            form.title.value = n.title || '';
+            form.audience.value = n.audience || 'ALL';
+            form.priority.value = n.priority || 'Normal';
+            form.message.value = n.message || '';
+            document.getElementById('notice-edit-id').value = n.id;
+            document.getElementById('notice-form-title').textContent = 'Edit Announcement';
+            document.getElementById('notice-submit-btn').textContent = 'Update Notice';
+            document.getElementById('notice-cancel-btn').style.display = 'inline-flex';
+            document.getElementById('notice-email-wrap').style.display = 'none';
+            form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+
+        document.getElementById('add-notice-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const editId = document.getElementById('notice-edit-id').value;
+            const formData = new FormData(e.target);
+            const data = Object.fromEntries(formData.entries());
+            data.send_email = document.getElementById('notice-send-email').checked;
+
+            const res = await apiCall(editId ? `/api/notices/${editId}` : '/api/notices', editId ? 'PUT' : 'POST', data);
+            if (res.error) return showToast(res.error, 'error');
+            showToast(res.message, 'success');
+            resetEditForm('notice');
+            loadAdminNotices();
+            loadAdminStats();
+        });
+
+        async function openSwapRequestModal(assignmentId) {
+            const a = (window.cachedData.assignments || []).find(x => x.id === assignmentId);
+            if (!a) return;
+            document.getElementById('swap-assignment-id').value = a.id;
+            document.getElementById('swap-duty-summary').textContent = `${a.subject_name} | ${a.hall_name} | ${a.exam_date} (${a.start_time}–${a.end_time})`;
+            document.getElementById('swap-reason-input').value = '';
+
+            const peers = await apiCall('/api/invigilators/peers');
+            const select = document.getElementById('swap-suggested-select');
+            select.innerHTML = '<option value="">-- Let Admin Choose --</option>';
+            if (!peers.error && Array.isArray(peers)) {
+                peers.filter(p => p.id !== currentSession.id).forEach(p => {
+                    select.innerHTML += `<option value="${p.id}">${escapeHtml(p.name || p.username)} (${escapeHtml(p.department || '-')})</option>`;
+                });
+            }
+            openModal('swap-request-modal');
+        }
+
+        document.getElementById('invig-swap-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const payload = {
+                assignment_id: Number(document.getElementById('swap-assignment-id').value),
+                suggested_invigilator_id: document.getElementById('swap-suggested-select').value || null,
+                reason: document.getElementById('swap-reason-input').value
+            };
+            const res = await apiCall('/api/duty-swaps', 'POST', payload);
+            if (res.error) return showToast(res.error, 'error');
+            showToast(res.message, 'success');
+            closeModal('swap-request-modal');
+            loadInvigSwaps();
+        });
+
+        async function loadInvigSwaps() {
+            const swaps = await apiCall('/api/duty-swaps');
+            const container = document.getElementById('invig-swaps-container');
+            if (!container) return;
+            if (swaps.error || !swaps.length) {
+                container.innerHTML = '<p class="text-muted">No duty swap requests submitted yet.</p>';
+                return;
+            }
+            container.innerHTML = swaps.map(s => {
+                const badge = s.status === 'Approved' ? 'badge-success' : s.status === 'Rejected' ? 'badge-danger' : 'badge-warning';
+                return `
+                    <div class="card mt-2" style="padding:0.9rem;">
+                        <div class="notice-meta">
+                            <strong>${escapeHtml(s.subject_name)} — ${escapeHtml(s.hall_name)} (${escapeHtml(s.exam_date)} ${escapeHtml(s.start_time)}–${escapeHtml(s.end_time)})</strong>
+                            <span class="${badge}">${escapeHtml(s.status)}</span>
+                        </div>
+                        <div class="text-muted" style="font-size:0.88rem;">Reason: ${escapeHtml(s.reason)}</div>
+                        ${s.assigned_name ? `<div style="font-size:0.85rem;margin-top:0.25rem;">Reassigned to: <strong>${escapeHtml(s.assigned_name)}</strong></div>` : ''}
+                        ${s.admin_note ? `<div style="font-size:0.82rem;color:#475569;margin-top:0.25rem;">Admin Note: ${escapeHtml(s.admin_note)}</div>` : ''}
+                    </div>
+                `;
+            }).join('');
+        }
+
+        async function loadAdminSwaps() {
+            const swaps = await apiCall('/api/duty-swaps');
+            const container = document.getElementById('admin-swaps-list');
+            if (swaps.error) return showToast(swaps.error, 'error');
+            window.cachedData.swaps = swaps;
+            if (!swaps.length) {
+                container.innerHTML = '<p class="text-center text-muted">No duty swap requests yet.</p>';
+                return;
+            }
+            container.innerHTML = swaps.map(s => {
+                const badge = s.status === 'Approved' ? 'badge-success' : s.status === 'Rejected' ? 'badge-danger' : 'badge-warning';
+                return `
+                    <div class="card mt-2">
+                        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:1rem; flex-wrap:wrap;">
+                            <div>
+                                <strong>${escapeHtml(s.requester_name || s.requester_username)}</strong> (${escapeHtml(s.requester_dept || '-')})
+                                <span class="${badge}" style="margin-left:0.4rem;">${escapeHtml(s.status)}</span>
+                                <div style="margin-top:0.3rem;font-size:0.9rem;">
+                                    Duty: <strong>${escapeHtml(s.subject_name)}</strong> &bull; Hall: <strong>${escapeHtml(s.hall_name)}</strong> &bull; ${escapeHtml(s.exam_date)} (${escapeHtml(s.start_time)}–${escapeHtml(s.end_time)})
+                                </div>
+                                <div class="text-muted" style="font-size:0.88rem;margin-top:0.25rem;">Reason: ${escapeHtml(s.reason)}</div>
+                                ${s.suggested_name ? `<div style="font-size:0.84rem;margin-top:0.2rem;">Suggested replacement: <strong>${escapeHtml(s.suggested_name)}</strong></div>` : ''}
+                                ${s.assigned_name ? `<div style="font-size:0.84rem;color:#065f46;margin-top:0.2rem;">Reassigned to: <strong>${escapeHtml(s.assigned_name)}</strong></div>` : ''}
+                                ${s.admin_note ? `<div style="font-size:0.82rem;color:#475569;margin-top:0.2rem;">Note: ${escapeHtml(s.admin_note)}</div>` : ''}
+                            </div>
+                            <div class="table-actions">
+                                ${s.status === 'Pending'
+                                    ? `<button class="btn btn-primary btn-sm" onclick="openSwapResolveModal(${s.id})">Review</button>`
+                                    : ''}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        async function openSwapResolveModal(swapId) {
+            const data = await apiCall(`/api/duty-swaps/${swapId}/candidates`);
+            if (data.error) return showToast(data.error, 'error');
+            const { swap, candidates } = data;
+            document.getElementById('resolve-swap-id').value = swap.id;
+            document.getElementById('swap-resolve-detail').textContent =
+                `${swap.requester_name || swap.requester_username} requests swap for ${swap.subject_name} in ${swap.hall_name} (${swap.exam_date} ${swap.start_time}–${swap.end_time}). Reason: ${swap.reason}`;
+            document.getElementById('swap-admin-note').value = '';
+
+            const select = document.getElementById('swap-replacement-select');
+            if (!candidates.length) {
+                select.innerHTML = '<option value="">No other invigilators available</option>';
+            } else {
+                select.innerHTML = '<option value="">-- Select Replacement --</option>' + candidates.map(c => {
+                    const label = c.busy
+                        ? `${c.name || c.username} (${c.department || '-'}) [BUSY: ${c.busy_reason}]`
+                        : `${c.name || c.username} (${c.department || '-'}) [Available]`;
+                    const isSuggested = swap.suggested_invigilator_id && Number(swap.suggested_invigilator_id) === Number(c.id);
+                    return `<option value="${c.id}" ${c.busy ? 'disabled' : ''} ${isSuggested && !c.busy ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+                }).join('');
+            }
+            openModal('swap-resolve-modal');
+        }
+
+        async function submitSwapResolution(action) {
+            const swapId = document.getElementById('resolve-swap-id').value;
+            const replacementId = document.getElementById('swap-replacement-select').value;
+            const adminNote = document.getElementById('swap-admin-note').value;
+
+            if (action === 'approve' && !replacementId) {
+                return showToast('Select an available replacement invigilator to approve.', 'warning');
+            }
+            const res = await apiCall(`/api/duty-swaps/${swapId}/resolve`, 'POST', {
+                action,
+                replacement_invigilator_id: replacementId || null,
+                admin_note: adminNote
+            });
+            if (res.error) return showToast(res.error, 'error', 4500);
+            showToast(res.message, 'success');
+            closeModal('swap-resolve-modal');
+            loadAdminSwaps();
+            loadAdminStats();
         }
 
         async function loadInvigSeating() {

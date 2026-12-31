@@ -6,7 +6,9 @@ A full-stack **Node.js + Express + SQLite** web application for managing exams, 
 
 - **Role-Based Portals**: Dedicated dashboards for **Admin**, **Invigilator**, and **Student** accounts with session-based authentication (`bcrypt` password hashing + `express-session` with `httpOnly` / `SameSite=Lax` cookies).
 - **Full CRUD Management (Admin)**: Create, edit, search, and delete Exams, Halls, Students, Invigilators, and Results.
-- **Excel / CSV Bulk Import**: Upsert students in bulk with automatically bcrypt-hashed default passwords (Roll Number). Existing student passwords are preserved on re-import.
+- **Bulk Imports & Templates (Phase 2)**: One-click downloadable `.xlsx` sample templates (`Students`, `Exams`, `Results`) and bulk import for Students, Exams (with conflict checks), and Results (with automatic grade calculation: `O`, `A+`, `A`, `B+`, `B`, `C`, `F`).
+- **Notice Board & Circulars (Phase 2)**: Publish `Normal`, `Important`, or `Urgent` announcements targeted to All, Students, or Invigilators, with optional email broadcast.
+- **Invigilator Duty Order PDF & Swap Workflow (Phase 2)**: Downloadable official Duty Order PDFs plus swap request/review workflow with automatic overlapping-duty conflict checks.
 - **Automated Seating & Invigilator Assignment (Phase 1 Core Engine)**:
   - **Exam-to-Department / Year / Section Mapping**: Restrict each exam to eligible cohorts (or leave blank for all students).
   - **Conflict & Double-Booking Detection**: Prevents overlapping exams for the same student group, locks halls already booked by overlapping exams, prevents student double-seating, and skips busy invigilators automatically.
@@ -69,10 +71,12 @@ Students imported via Excel/CSV use their **Roll No** as both username and defau
 | Students | `GET /api/students`, `POST /api/students`, `PUT /api/students/:id`, `DELETE /api/students/:id`, `POST /api/students/bulk-import` | Admin |
 | Media | `POST /api/students/upload-photo`, `POST /api/students/upload-signature` | Student |
 | Invigilators | `GET /api/invigilators`, `POST /api/invigilators`, `PUT /api/invigilators/:id`, `DELETE /api/invigilators/:id` | Admin |
-| Assignments | `GET /api/assignments` | Admin / Invigilator |
+| Templates & Bulk | `GET /api/templates/:type`, `POST /api/students/bulk-import`, `POST /api/exams/bulk-import`, `POST /api/results/bulk-import` | Admin |
+| Assignments & Swaps | `GET /api/assignments`, `GET /api/export-duty-order`, `GET/POST /api/duty-swaps`, `GET /api/duty-swaps/:id/candidates`, `POST /api/duty-swaps/:id/resolve` | Admin / Invigilator |
 | Seating | `POST /api/generate-seating`, `GET /api/seating`, `GET /api/seating/grid`, `DELETE /api/seating/:examId`, `POST /api/update-attendance` | Admin / Staff / Self (student) |
 | Exports | `GET /api/export-seating` (PDF), `GET /api/export-seating-csv` (CSV), `GET /api/export-hall-ticket` (PDF) | Staff / Self (student) |
 | Results | `GET /api/results`, `POST /api/results`, `DELETE /api/results/:id` | Self (student) / Admin |
+| Notices | `GET /api/notices`, `POST /api/notices`, `PUT /api/notices/:id`, `DELETE /api/notices/:id` | Auth (scoped read) / Admin (write) |
 | Help Desk | `GET /api/queries`, `POST /api/queries`, `POST /api/queries/:id/resolve`, `DELETE /api/queries/:id` | Student / Admin |
 
 ## Project Structure

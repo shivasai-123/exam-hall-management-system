@@ -7,7 +7,8 @@
     "start": "node app.js",
     "migrate:passwords": "node scripts/migrate_passwords.js",
     "test": "node scripts/smoke_test.js",
-    "test:phase1": "node scripts/test_phase1.js"
+    "test:phase1": "node scripts/test_phase1.js",
+    "test:phase2": "node scripts/test_phase2.js"
   },
   "dependencies": {
     "bcrypt": "^5.1.1",

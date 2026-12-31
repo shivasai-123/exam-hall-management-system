@@ -18,6 +18,12 @@ const {
     countAdjacentConflicts,
     allocateHallSeats
 } = require('../utils/seatingAlgorithm');
+const {
+    calculateGrade,
+    normalizeSpreadsheetDate,
+    normalizeSpreadsheetTime,
+    buildSampleTemplateBuffer
+} = require('../utils/academicHelpers');
 
 const SALT_ROUNDS = 10;
 const BASE_URL = (process.env.BASE_URL || `http://localhost:${process.env.PORT || 3000}`).replace(/\/+$/, '');
@@ -329,14 +335,16 @@ exports.changePassword = async (req, res) => {
 
 exports.getStats = async (req, res) => {
     try {
-        const [students, exams, halls, invigilators, seating, pendingQueries, results] = await Promise.all([
+        const [students, exams, halls, invigilators, seating, pendingQueries, results, notices, pendingSwaps] = await Promise.all([
             db.getAsync('SELECT COUNT(*) AS count FROM students'),
             db.getAsync('SELECT COUNT(*) AS count FROM exams'),
             db.getAsync('SELECT COUNT(*) AS count, COALESCE(SUM(capacity), 0) AS total_capacity FROM halls'),
             db.getAsync("SELECT COUNT(*) AS count FROM users WHERE role = 'invigilator'"),
             db.getAsync('SELECT COUNT(*) AS count FROM seating'),
             db.getAsync("SELECT COUNT(*) AS count FROM queries WHERE status = 'Pending'"),
-            db.getAsync('SELECT COUNT(*) AS count FROM results')
+            db.getAsync('SELECT COUNT(*) AS count FROM results'),
+            db.getAsync('SELECT COUNT(*) AS count FROM notices'),
+            db.getAsync("SELECT COUNT(*) AS count FROM duty_swaps WHERE status = 'Pending'")
         ]);
 
         res.json({
@@ -347,7 +355,9 @@ exports.getStats = async (req, res) => {
             invigilators: invigilators.count,
             seating_allocations: seating.count,
             pending_queries: pendingQueries.count,
-            results: results.count
+            results: results.count,
+            active_notices: notices.count,
+            pending_swaps: pendingSwaps.count
         });
     } catch (err) {
         handleDbError(res, err, 'Failed to load dashboard stats');
@@ -479,6 +489,7 @@ exports.deleteExam = async (req, res) => {
     const id = req.params.id;
     try {
         await db.runAsync('BEGIN TRANSACTION');
+        await db.runAsync('DELETE FROM duty_swaps WHERE assignment_id IN (SELECT id FROM assignments WHERE exam_id = ?)', [id]);
         await db.runAsync('DELETE FROM seating WHERE exam_id = ?', [id]);
         await db.runAsync('DELETE FROM assignments WHERE exam_id = ?', [id]);
         await db.runAsync('DELETE FROM results WHERE exam_id = ?', [id]);
@@ -583,6 +594,7 @@ exports.deleteHall = async (req, res) => {
     const id = req.params.id;
     try {
         await db.runAsync('BEGIN TRANSACTION');
+        await db.runAsync('DELETE FROM duty_swaps WHERE assignment_id IN (SELECT id FROM assignments WHERE hall_id = ?)', [id]);
         await db.runAsync('DELETE FROM seating WHERE hall_id = ?', [id]);
         await db.runAsync('DELETE FROM assignments WHERE hall_id = ?', [id]);
         const result = await db.runAsync('DELETE FROM halls WHERE id = ?', [id]);
@@ -916,6 +928,12 @@ exports.deleteInvigilator = async (req, res) => {
     const id = req.params.id;
     try {
         await db.runAsync('BEGIN TRANSACTION');
+        await db.runAsync(
+            'DELETE FROM duty_swaps WHERE requester_id = ? OR assignment_id IN (SELECT id FROM assignments WHERE invigilator_id = ?)',
+            [id, id]
+        );
+        await db.runAsync('UPDATE duty_swaps SET suggested_invigilator_id = NULL WHERE suggested_invigilator_id = ?', [id]);
+        await db.runAsync('UPDATE duty_swaps SET assigned_invigilator_id = NULL WHERE assigned_invigilator_id = ?', [id]);
         await db.runAsync('DELETE FROM assignments WHERE invigilator_id = ?', [id]);
         const result = await db.runAsync("DELETE FROM users WHERE id = ? AND role = 'invigilator'", [id]);
         await db.runAsync('COMMIT');
@@ -1202,6 +1220,7 @@ exports.generateSeating = async (req, res) => {
         });
 
         await db.runAsync('BEGIN TRANSACTION');
+        await db.runAsync('DELETE FROM duty_swaps WHERE assignment_id IN (SELECT id FROM assignments WHERE exam_id = ?)', [exam.id]);
         await db.runAsync('DELETE FROM seating WHERE exam_id = ?', [exam.id]);
         await db.runAsync('DELETE FROM assignments WHERE exam_id = ?', [exam.id]);
         await db.runAsync('UPDATE exams SET seating_mode = ? WHERE id = ?', [mode, exam.id]);
@@ -1244,6 +1263,7 @@ exports.clearSeating = async (req, res) => {
     const examId = req.params.examId;
     try {
         await db.runAsync('BEGIN TRANSACTION');
+        await db.runAsync('DELETE FROM duty_swaps WHERE assignment_id IN (SELECT id FROM assignments WHERE exam_id = ?)', [examId]);
         const seatRes = await db.runAsync('DELETE FROM seating WHERE exam_id = ?', [examId]);
         await db.runAsync('DELETE FROM assignments WHERE exam_id = ?', [examId]);
         await db.runAsync('COMMIT');
@@ -1532,12 +1552,14 @@ exports.addResult = (req, res) => {
     const studentId = req.body.student_id;
     const examId = req.body.exam_id;
     const marks = Number(req.body.marks);
-    const grade = cleanStr(req.body.grade).toUpperCase();
+    const providedGrade = cleanStr(req.body.grade).toUpperCase();
     const remarks = cleanStr(req.body.remarks);
 
     if (!studentId || !examId || Number.isNaN(marks) || marks < 0 || marks > 100) {
         return res.status(400).json({ error: 'Student, Exam, and Marks (0–100) are required.' });
     }
+
+    const grade = providedGrade || calculateGrade(marks);
 
     db.run(
         `INSERT INTO results (student_id, exam_id, marks, grade, remarks)
@@ -1549,7 +1571,7 @@ exports.addResult = (req, res) => {
         [studentId, examId, marks, grade, remarks],
         (err) => {
             if (err) return handleDbError(res, err, 'Failed to publish result');
-            res.json({ message: 'Result published successfully.' });
+            res.json({ message: `Result published successfully (Grade: ${grade}).`, grade });
         }
     );
 };
@@ -1845,4 +1867,713 @@ exports.exportHallTicketPDF = (req, res) => {
 
         doc.end();
     });
+};
+
+
+/* ===========================
+   PHASE 2: TEMPLATES & BULK IMPORTS (EXAMS & RESULTS)
+   =========================== */
+
+exports.downloadTemplate = (req, res) => {
+    const type = cleanStr(req.params.type).toLowerCase();
+    const tpl = buildSampleTemplateBuffer(type);
+    if (!tpl) {
+        return res.status(404).json({ error: 'Unknown template type. Use students, exams, or results.' });
+    }
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${tpl.filename}"`);
+    res.send(tpl.buffer);
+};
+
+exports.bulkImportExams = async (req, res) => {
+    if (!req.file) return res.status(400).json({ error: 'Please upload an Excel or CSV file.' });
+    const tempPath = req.file.path;
+
+    try {
+        const workbook = xlsx.readFile(tempPath);
+        const sheetName = workbook.SheetNames[0];
+        if (!sheetName) return res.status(400).json({ error: 'The uploaded spreadsheet has no sheets.' });
+
+        const rawRows = xlsx.utils.sheet_to_json(workbook.Sheets[sheetName]);
+        if (rawRows.length === 0) return res.status(400).json({ error: 'The uploaded spreadsheet is empty.' });
+
+        const existingExams = await db.allAsync('SELECT * FROM exams');
+        const simulatedExams = existingExams.slice();
+        const validToInsert = [];
+        const errors = [];
+
+        rawRows.forEach((raw, idx) => {
+            const rowNum = idx + 2;
+            const n = {};
+            Object.keys(raw).forEach((k) => {
+                n[k.toLowerCase().replace(/[\s()._/-]/g, '')] = raw[k];
+            });
+
+            const subjectCode = cleanStr(n.subjectcode || n.code).toUpperCase();
+            const subjectName = cleanStr(n.subjectname || n.subject || n.examname).toUpperCase();
+            const examDate = normalizeSpreadsheetDate(n.examdateyyyyymmdd || n.examdate || n.date);
+            const startTime = normalizeSpreadsheetTime(n.starttimehhmm || n.starttime || n.start);
+            const endTime = normalizeSpreadsheetTime(n.endtimehhmm || n.endtime || n.end);
+            const targetDepartments = formatTargetList(n.targetdepartments || n.eligibledepts || n.departments || n.dept);
+            const targetYear = formatTargetList(n.targetyear || n.yearsemester || n.year);
+            const targetSection = formatTargetList(n.targetsection || n.section);
+
+            if (!subjectName || !isValidDate(examDate) || !isValidTime(startTime) || !isValidTime(endTime)) {
+                errors.push(`Row ${rowNum}: Missing/invalid subject name, date (YYYY-MM-DD), start time, or end time.`);
+                return;
+            }
+            if (startTime >= endTime) {
+                errors.push(`Row ${rowNum} (${subjectName}): End time must be after start time.`);
+                return;
+            }
+
+            const candidate = {
+                subject_code: subjectCode,
+                subject_name: subjectName,
+                exam_date: examDate,
+                start_time: startTime,
+                end_time: endTime,
+                target_departments: targetDepartments,
+                target_year: targetYear,
+                target_section: targetSection
+            };
+
+            const conflict = simulatedExams.find(
+                (other) => isTimeOverlap(candidate, other) && isEligibilityOverlap(candidate, other)
+            );
+            if (conflict) {
+                errors.push(`Row ${rowNum} (${subjectName}): Schedule conflict with "${conflict.subject_name}" (${conflict.exam_date} ${conflict.start_time}–${conflict.end_time}).`);
+                return;
+            }
+
+            simulatedExams.push(candidate);
+            validToInsert.push(candidate);
+        });
+
+        if (validToInsert.length === 0) {
+            return res.status(400).json({
+                error: errors[0] || 'No valid exams found to import.',
+                errors
+            });
+        }
+
+        await db.runAsync('BEGIN TRANSACTION');
+        for (const item of validToInsert) {
+            await db.runAsync(
+                `INSERT INTO exams (subject_code, subject_name, exam_date, start_time, end_time, target_departments, target_year, target_section)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+                [
+                    item.subject_code,
+                    item.subject_name,
+                    item.exam_date,
+                    item.start_time,
+                    item.end_time,
+                    item.target_departments,
+                    item.target_year,
+                    item.target_section
+                ]
+            );
+        }
+        await db.runAsync('COMMIT');
+
+        res.json({
+            message: `Imported ${validToInsert.length} exam(s)${errors.length ? ` (${errors.length} row(s) skipped)` : ''}.`,
+            imported_count: validToInsert.length,
+            skipped_count: errors.length,
+            errors
+        });
+    } catch (err) {
+        await db.runAsync('ROLLBACK').catch(() => {});
+        handleDbError(res, err, 'Failed to bulk import exams');
+    } finally {
+        if (fs.existsSync(tempPath)) {
+            try { fs.unlinkSync(tempPath); } catch (_) {}
+        }
+    }
+};
+
+exports.bulkImportResults = async (req, res) => {
+    if (!req.file) return res.status(400).json({ error: 'Please upload an Excel or CSV file.' });
+    const tempPath = req.file.path;
+    const fallbackExamId = req.body.exam_id ? Number(req.body.exam_id) : null;
+
+    try {
+        const workbook = xlsx.readFile(tempPath);
+        const sheetName = workbook.SheetNames[0];
+        if (!sheetName) return res.status(400).json({ error: 'The uploaded spreadsheet has no sheets.' });
+
+        const rawRows = xlsx.utils.sheet_to_json(workbook.Sheets[sheetName]);
+        if (rawRows.length === 0) return res.status(400).json({ error: 'The uploaded spreadsheet is empty.' });
+
+        const [students, exams] = await Promise.all([
+            db.allAsync('SELECT id, roll_no FROM students'),
+            db.allAsync('SELECT id, subject_code, subject_name, exam_date FROM exams')
+        ]);
+
+        const studentByRoll = new Map(students.map((s) => [cleanUpper(s.roll_no), s]));
+        const examById = new Map(exams.map((e) => [e.id, e]));
+
+        const validRows = [];
+        const errors = [];
+
+        rawRows.forEach((raw, idx) => {
+            const rowNum = idx + 2;
+            const n = {};
+            Object.keys(raw).forEach((k) => {
+                n[k.toLowerCase().replace(/[\s()._/-]/g, '')] = raw[k];
+            });
+
+            const rollNo = cleanStr(n.rollno || n.rollnumber || n.studentroll).toUpperCase();
+            const subjectCode = cleanStr(n.subjectcode || n.code).toUpperCase();
+            const examDate = normalizeSpreadsheetDate(n.examdate || n.date);
+            const marksVal = n.marks0100 ?? n.marks ?? n.score;
+            const marks = Number(marksVal);
+            const rawGrade = cleanStr(n.gradeoptionalautoifblank || n.grade).toUpperCase();
+            const remarks = cleanStr(n.remarks || n.remark);
+
+            const student = studentByRoll.get(rollNo);
+            if (!student) {
+                errors.push(`Row ${rowNum}: Student roll number "${rollNo || '(empty)'}" not found.`);
+                return;
+            }
+
+            let exam = null;
+            if (subjectCode) {
+                const codeMatches = exams.filter((e) => cleanUpper(e.subject_code) === subjectCode);
+                if (examDate) {
+                    exam = codeMatches.find((e) => e.exam_date === examDate) || null;
+                } else if (codeMatches.length === 1) {
+                    exam = codeMatches[0];
+                } else if (codeMatches.length > 1) {
+                    errors.push(`Row ${rowNum}: Multiple exams share code "${subjectCode}"; add Exam Date column to disambiguate.`);
+                    return;
+                }
+            } else if (fallbackExamId && examById.has(fallbackExamId)) {
+                exam = examById.get(fallbackExamId);
+            }
+
+            if (!exam) {
+                errors.push(`Row ${rowNum}: Exam "${subjectCode || '(no code)'}" not found. Include a valid Subject Code or select a default exam.`);
+                return;
+            }
+            if (marksVal === undefined || marksVal === '' || Number.isNaN(marks) || marks < 0 || marks > 100) {
+                errors.push(`Row ${rowNum} (${rollNo}): Marks must be a number between 0 and 100.`);
+                return;
+            }
+
+            const grade = rawGrade || calculateGrade(marks);
+            validRows.push({
+                student_id: student.id,
+                exam_id: exam.id,
+                marks: Math.round(marks),
+                grade,
+                remarks
+            });
+        });
+
+        if (validRows.length === 0) {
+            return res.status(400).json({
+                error: errors[0] || 'No valid results found to import.',
+                errors
+            });
+        }
+
+        await db.runAsync('BEGIN TRANSACTION');
+        for (const r of validRows) {
+            await db.runAsync(
+                `INSERT INTO results (student_id, exam_id, marks, grade, remarks)
+                 VALUES (?, ?, ?, ?, ?)
+                 ON CONFLICT(student_id, exam_id) DO UPDATE SET
+                    marks = excluded.marks,
+                    grade = excluded.grade,
+                    remarks = excluded.remarks`,
+                [r.student_id, r.exam_id, r.marks, r.grade, r.remarks]
+            );
+        }
+        await db.runAsync('COMMIT');
+
+        res.json({
+            message: `Imported ${validRows.length} result(s) with auto-grading${errors.length ? ` (${errors.length} row(s) skipped)` : ''}.`,
+            imported_count: validRows.length,
+            skipped_count: errors.length,
+            errors
+        });
+    } catch (err) {
+        await db.runAsync('ROLLBACK').catch(() => {});
+        handleDbError(res, err, 'Failed to bulk import results');
+    } finally {
+        if (fs.existsSync(tempPath)) {
+            try { fs.unlinkSync(tempPath); } catch (_) {}
+        }
+    }
+};
+
+/* ===========================
+   PHASE 2: NOTICE BOARD / ANNOUNCEMENTS
+   =========================== */
+
+async function broadcastNoticeEmails(notice) {
+    const transporter = createTransporter();
+    if (!transporter) return;
+
+    const recipients = new Set();
+    if (notice.audience === 'ALL' || notice.audience === 'student') {
+        const studentEmails = await db.allAsync("SELECT email FROM students WHERE email IS NOT NULL AND email != ''");
+        studentEmails.forEach((r) => recipients.add(r.email));
+    }
+    if (notice.audience === 'ALL' || notice.audience === 'invigilator') {
+        const invigEmails = await db.allAsync("SELECT email FROM users WHERE role = 'invigilator' AND email IS NOT NULL AND email != ''");
+        invigEmails.forEach((r) => recipients.add(r.email));
+    }
+
+    for (const email of recipients) {
+        try {
+            await transporter.sendMail({
+                from: process.env.EMAIL_USER,
+                to: email,
+                subject: `[${notice.priority}] Exam Notice: ${notice.title}`,
+                html: `<div style="font-family: Arial, sans-serif; line-height: 1.6; color: #1f2937; max-width: 600px;">
+                    <p style="font-size:12px;font-weight:bold;color:#1e3a8a;text-transform:uppercase;">${escapeHtml(notice.priority)} Announcement</p>
+                    <h2 style="margin-top:4px;color:#0f172a;">${escapeHtml(notice.title)}</h2>
+                    <p style="white-space:pre-line;">${escapeHtml(notice.message)}</p>
+                    <p><a href="${BASE_URL}/html/auth.html" style="background:#1e3a8a;color:#fff;padding:10px 18px;text-decoration:none;border-radius:6px;display:inline-block;">Open EHMS Portal</a></p>
+                </div>`
+            });
+        } catch (err) {
+            console.error(`Failed to send notice email to ${email}:`, err.message);
+        }
+    }
+}
+
+exports.getNotices = (req, res) => {
+    let sql = `
+        SELECT n.*, u.name AS author_name
+        FROM notices n
+        LEFT JOIN users u ON n.created_by = u.id
+        WHERE 1=1
+    `;
+    const params = [];
+
+    if (req.session.role === 'student') {
+        sql += " AND n.audience IN ('ALL', 'student')";
+    } else if (req.session.role === 'invigilator') {
+        sql += " AND n.audience IN ('ALL', 'invigilator')";
+    }
+
+    sql += ` ORDER BY CASE n.priority WHEN 'Urgent' THEN 1 WHEN 'Important' THEN 2 ELSE 3 END, n.created_at DESC, n.id DESC`;
+
+    db.all(sql, params, (err, rows) => {
+        if (err) return handleDbError(res, err, 'Failed to fetch notices');
+        res.json(rows || []);
+    });
+};
+
+exports.addNotice = (req, res) => {
+    const title = cleanStr(req.body.title);
+    const message = cleanStr(req.body.message);
+    const audience = cleanStr(req.body.audience || 'ALL');
+    const priority = cleanStr(req.body.priority || 'Normal');
+    const sendEmail = Boolean(req.body.send_email);
+
+    if (!title || !message) {
+        return res.status(400).json({ error: 'Notice title and message are required.' });
+    }
+    if (!['ALL', 'student', 'invigilator'].includes(audience)) {
+        return res.status(400).json({ error: 'Invalid audience. Use ALL, student, or invigilator.' });
+    }
+    if (!['Normal', 'Important', 'Urgent'].includes(priority)) {
+        return res.status(400).json({ error: 'Invalid priority. Use Normal, Important, or Urgent.' });
+    }
+
+    db.run(
+        'INSERT INTO notices (title, message, audience, priority, created_by) VALUES (?, ?, ?, ?, ?)',
+        [title, message, audience, priority, req.session.userId],
+        function (err) {
+            if (err) return handleDbError(res, err, 'Failed to post notice');
+            if (sendEmail) {
+                broadcastNoticeEmails({ title, message, audience, priority })
+                    .catch((e) => console.error('Notice broadcast error:', e.message));
+            }
+            res.status(201).json({ id: this.lastID, message: 'Notice published successfully.' });
+        }
+    );
+};
+
+exports.updateNotice = (req, res) => {
+    const title = cleanStr(req.body.title);
+    const message = cleanStr(req.body.message);
+    const audience = cleanStr(req.body.audience || 'ALL');
+    const priority = cleanStr(req.body.priority || 'Normal');
+
+    if (!title || !message) {
+        return res.status(400).json({ error: 'Notice title and message are required.' });
+    }
+    if (!['ALL', 'student', 'invigilator'].includes(audience) || !['Normal', 'Important', 'Urgent'].includes(priority)) {
+        return res.status(400).json({ error: 'Invalid audience or priority.' });
+    }
+
+    db.run(
+        'UPDATE notices SET title = ?, message = ?, audience = ?, priority = ? WHERE id = ?',
+        [title, message, audience, priority, req.params.id],
+        function (err) {
+            if (err) return handleDbError(res, err, 'Failed to update notice');
+            if (this.changes === 0) return res.status(404).json({ error: 'Notice not found.' });
+            res.json({ message: 'Notice updated successfully.' });
+        }
+    );
+};
+
+exports.deleteNotice = (req, res) => {
+    db.run('DELETE FROM notices WHERE id = ?', [req.params.id], function (err) {
+        if (err) return handleDbError(res, err, 'Failed to delete notice');
+        if (this.changes === 0) return res.status(404).json({ error: 'Notice not found.' });
+        res.json({ message: 'Notice deleted successfully.' });
+    });
+};
+
+/* ===========================
+   PHASE 2: INVIGILATOR DUTY ORDER PDF & SWAP WORKFLOW
+   =========================== */
+
+exports.getInvigilatorPeers = (req, res) => {
+    db.all(
+        "SELECT id, username, name, department FROM users WHERE role = 'invigilator' ORDER BY name ASC, username ASC",
+        [],
+        (err, rows) => {
+            if (err) return handleDbError(res, err, 'Failed to fetch invigilators');
+            res.json(rows || []);
+        }
+    );
+};
+
+exports.exportDutyOrderPDF = (req, res) => {
+    const targetInvigId = req.session.role === 'invigilator'
+        ? req.session.userId
+        : (req.query.invigilator_id || null);
+
+    let sql = `
+        SELECT a.id AS assignment_id,
+               e.subject_code, e.subject_name, e.exam_date, e.start_time, e.end_time,
+               h.hall_name, h.location, h.capacity,
+               u.id AS invigilator_id, u.username, u.name AS invigilator_name, u.department, u.email, u.contact,
+               (SELECT COUNT(*) FROM seating s WHERE s.exam_id = a.exam_id AND s.hall_id = a.hall_id) AS student_count
+        FROM assignments a
+        JOIN exams e ON a.exam_id = e.id
+        JOIN halls h ON a.hall_id = h.id
+        JOIN users u ON a.invigilator_id = u.id
+        WHERE 1=1
+    `;
+    const params = [];
+    if (targetInvigId) {
+        sql += ' AND a.invigilator_id = ?';
+        params.push(targetInvigId);
+    }
+    if (req.query.exam_id) {
+        sql += ' AND a.exam_id = ?';
+        params.push(req.query.exam_id);
+    }
+    sql += ' ORDER BY e.exam_date ASC, e.start_time ASC, h.hall_name ASC';
+
+    db.all(sql, params, (err, rows) => {
+        if (err) return handleDbError(res, err, 'Failed to generate duty order PDF');
+        if (!rows || rows.length === 0) {
+            return res.status(404).send('No invigilation duty assignments found.');
+        }
+
+        const doc = new PDFDocument({ margin: 40, size: 'A4' });
+        const fileLabel = targetInvigId ? rows[0].username : 'All_Invigilators';
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `attachment; filename="DutyOrder_${fileLabel}.pdf"`);
+        doc.pipe(res);
+
+        doc.fillColor('#1e3a8a').font('Helvetica-Bold').fontSize(20).text('EXAM HALL MANAGEMENT SYSTEM', { align: 'center' });
+        doc.fillColor('#111827').fontSize(13).text('OFFICIAL INVIGILATION DUTY ORDER', { align: 'center' });
+        doc.moveDown(0.5);
+        doc.moveTo(40, doc.y).lineTo(555, doc.y).stroke();
+        doc.moveDown(0.8);
+
+        if (targetInvigId) {
+            const inv = rows[0];
+            doc.fontSize(10.5);
+            doc.font('Helvetica-Bold').text('Invigilator Name: ', 40, doc.y, { continued: true }).font('Helvetica').text(inv.invigilator_name || inv.username);
+            doc.font('Helvetica-Bold').text('Employee ID / Username: ', 40, doc.y + 4, { continued: true }).font('Helvetica').text(inv.username || '-');
+            doc.font('Helvetica-Bold').text('Department: ', 40, doc.y + 4, { continued: true }).font('Helvetica').text(inv.department || '-');
+            doc.moveDown(1);
+        }
+
+        doc.font('Helvetica').fontSize(10).text(
+            'You are hereby appointed for examination invigilation duty as detailed below. Please report to the Chief Superintendent 30 minutes prior to the commencement of each exam.',
+            { width: 515 }
+        );
+        doc.moveDown(0.8);
+
+        const drawHeader = (yPos) => {
+            doc.rect(40, yPos, 515, 22).fill('#f1f5f9').stroke();
+            doc.fillColor('#111827').font('Helvetica-Bold').fontSize(9);
+            doc.text('Date', 46, yPos + 7);
+            doc.text('Time', 112, yPos + 7);
+            doc.text('Subject', 192, yPos + 7);
+            doc.text('Hall / Location', 345, yPos + 7);
+            doc.text('Invigilator', 450, yPos + 7);
+            doc.text('Seats', 525, yPos + 7);
+        };
+
+        let y = doc.y;
+        drawHeader(y);
+        y += 22;
+        doc.font('Helvetica').fontSize(8.5);
+
+        rows.forEach((r) => {
+            if (y > 710) {
+                doc.addPage();
+                y = 40;
+                drawHeader(y);
+                y += 22;
+                doc.font('Helvetica').fontSize(8.5);
+            }
+            doc.rect(40, y, 515, 24).stroke();
+            doc.text(r.exam_date || '', 46, y + 7, { width: 62 });
+            doc.text(`${r.start_time}-${r.end_time}`, 112, y + 7, { width: 76 });
+            doc.text((r.subject_name || '').toUpperCase(), 192, y + 7, { width: 148 });
+            doc.text(`${r.hall_name}${r.location ? ` (${r.location})` : ''}`, 345, y + 7, { width: 100 });
+            doc.text(r.invigilator_name || r.username || '', 450, y + 7, { width: 72 });
+            doc.text(String(r.student_count ?? 0), 525, y + 7, { width: 25 });
+            y += 24;
+        });
+
+        doc.y = y + 35;
+        doc.font('Helvetica-Bold').fontSize(10).text('INSTRUCTIONS FOR INVIGILATORS', 40, doc.y);
+        doc.moveDown(0.4);
+        doc.font('Helvetica').fontSize(9);
+        [
+            '1. Verify student identity cards, photos, and seat numbers against the visual seat map.',
+            '2. Mark attendance accurately (Present/Absent) within the first 30 minutes of the exam.',
+            '3. Ensure no unauthorized electronic devices or study materials are present in the hall.',
+            '4. Submit a swap request via the portal in advance if unavailable due to an emergency.'
+        ].forEach((line) => {
+            doc.text(line, 40, doc.y, { width: 515 });
+            doc.moveDown(0.35);
+        });
+
+        doc.moveDown(2);
+        doc.font('Helvetica-Bold').text('Controller of Examinations', 390, doc.y, { align: 'center', width: 165 });
+        doc.end();
+    });
+};
+
+exports.getDutySwaps = (req, res) => {
+    let sql = `
+        SELECT ds.*,
+               a.exam_id, a.hall_id, a.invigilator_id AS current_invigilator_id,
+               e.subject_code, e.subject_name, e.exam_date, e.start_time, e.end_time,
+               h.hall_name, h.location,
+               req_u.name AS requester_name, req_u.username AS requester_username, req_u.department AS requester_dept,
+               sug_u.name AS suggested_name, sug_u.username AS suggested_username,
+               asg_u.name AS assigned_name, asg_u.username AS assigned_username
+        FROM duty_swaps ds
+        JOIN assignments a ON ds.assignment_id = a.id
+        JOIN exams e ON a.exam_id = e.id
+        JOIN halls h ON a.hall_id = h.id
+        JOIN users req_u ON ds.requester_id = req_u.id
+        LEFT JOIN users sug_u ON ds.suggested_invigilator_id = sug_u.id
+        LEFT JOIN users asg_u ON ds.assigned_invigilator_id = asg_u.id
+        WHERE 1=1
+    `;
+    const params = [];
+
+    if (req.session.role === 'invigilator') {
+        sql += ' AND (ds.requester_id = ? OR ds.suggested_invigilator_id = ? OR ds.assigned_invigilator_id = ?)';
+        params.push(req.session.userId, req.session.userId, req.session.userId);
+    }
+    sql += " ORDER BY CASE ds.status WHEN 'Pending' THEN 1 ELSE 2 END, ds.created_at DESC, ds.id DESC";
+
+    db.all(sql, params, (err, rows) => {
+        if (err) return handleDbError(res, err, 'Failed to fetch duty swap requests');
+        res.json(rows || []);
+    });
+};
+
+async function getBusyInvigilatorMapForAssignment(assignmentRow) {
+    const sameDateAssignments = await db.allAsync(
+        `SELECT a.id AS assignment_id, a.invigilator_id, e.id AS exam_id,
+                e.subject_name, e.exam_date, e.start_time, e.end_time, h.hall_name
+         FROM assignments a
+         JOIN exams e ON a.exam_id = e.id
+         JOIN halls h ON a.hall_id = h.id
+         WHERE e.exam_date = ? AND a.id != ?`,
+        [assignmentRow.exam_date, assignmentRow.assignment_id]
+    );
+
+    const busyMap = new Map();
+    for (const row of sameDateAssignments) {
+        if (isTimeOverlap(assignmentRow, row)) {
+            busyMap.set(row.invigilator_id, `${row.subject_name} (${row.hall_name}, ${row.start_time}–${row.end_time})`);
+        }
+    }
+    return busyMap;
+}
+
+exports.getSwapCandidates = async (req, res) => {
+    try {
+        const swap = await db.getAsync(
+            `SELECT ds.*, a.id AS assignment_id, a.exam_id, a.hall_id, a.invigilator_id AS current_invigilator_id,
+                    e.subject_name, e.exam_date, e.start_time, e.end_time, h.hall_name,
+                    u.name AS requester_name, u.username AS requester_username
+             FROM duty_swaps ds
+             JOIN assignments a ON ds.assignment_id = a.id
+             JOIN exams e ON a.exam_id = e.id
+             JOIN halls h ON a.hall_id = h.id
+             JOIN users u ON ds.requester_id = u.id
+             WHERE ds.id = ?`,
+            [req.params.id]
+        );
+        if (!swap) return res.status(404).json({ error: 'Swap request not found.' });
+
+        const [invigs, busyMap] = await Promise.all([
+            db.allAsync("SELECT id, username, name, department FROM users WHERE role = 'invigilator' ORDER BY name ASC, username ASC"),
+            getBusyInvigilatorMapForAssignment(swap)
+        ]);
+
+        const candidates = invigs
+            .filter((u) => u.id !== swap.current_invigilator_id)
+            .map((u) => ({
+                ...u,
+                busy: busyMap.has(u.id),
+                busy_reason: busyMap.get(u.id) || null
+            }));
+
+        res.json({ swap, candidates });
+    } catch (err) {
+        handleDbError(res, err, 'Failed to load swap candidates');
+    }
+};
+
+exports.requestDutySwap = async (req, res) => {
+    const assignmentId = Number(req.body.assignment_id);
+    const reason = cleanStr(req.body.reason);
+    const suggestedId = req.body.suggested_invigilator_id ? Number(req.body.suggested_invigilator_id) : null;
+
+    if (!assignmentId || !reason) {
+        return res.status(400).json({ error: 'Assignment ID and reason are required.' });
+    }
+
+    try {
+        const assignment = await db.getAsync('SELECT * FROM assignments WHERE id = ?', [assignmentId]);
+        if (!assignment) return res.status(404).json({ error: 'Duty assignment not found.' });
+
+        if (req.session.role === 'invigilator' && assignment.invigilator_id !== req.session.userId) {
+            return res.status(403).json({ error: 'You can only request a swap for your own assigned duty.' });
+        }
+
+        const existingPending = await db.getAsync(
+            "SELECT id FROM duty_swaps WHERE assignment_id = ? AND status = 'Pending'",
+            [assignmentId]
+        );
+        if (existingPending) {
+            return res.status(409).json({ error: 'A pending swap request already exists for this duty.' });
+        }
+
+        if (suggestedId) {
+            if (suggestedId === assignment.invigilator_id) {
+                return res.status(400).json({ error: 'You cannot suggest yourself as the replacement.' });
+            }
+            const peer = await db.getAsync("SELECT id FROM users WHERE id = ? AND role = 'invigilator'", [suggestedId]);
+            if (!peer) return res.status(404).json({ error: 'Suggested replacement invigilator not found.' });
+        }
+
+        const result = await db.runAsync(
+            'INSERT INTO duty_swaps (assignment_id, requester_id, suggested_invigilator_id, reason) VALUES (?, ?, ?, ?)',
+            [assignmentId, assignment.invigilator_id, suggestedId, reason]
+        );
+        res.status(201).json({ id: result.lastID, message: 'Duty swap request submitted to Admin.' });
+    } catch (err) {
+        handleDbError(res, err, 'Failed to submit duty swap request');
+    }
+};
+
+exports.resolveDutySwap = async (req, res) => {
+    const swapId = req.params.id;
+    const action = cleanStr(req.body.action).toLowerCase();
+    const adminNote = cleanStr(req.body.admin_note);
+    const replacementId = req.body.replacement_invigilator_id ? Number(req.body.replacement_invigilator_id) : null;
+
+    if (!['approve', 'reject'].includes(action)) {
+        return res.status(400).json({ error: 'Action must be "approve" or "reject".' });
+    }
+
+    try {
+        const swap = await db.getAsync(
+            `SELECT ds.*, a.id AS assignment_id, a.exam_id, a.hall_id, a.invigilator_id AS current_invigilator_id,
+                    e.subject_name, e.exam_date, e.start_time, e.end_time, h.hall_name
+             FROM duty_swaps ds
+             JOIN assignments a ON ds.assignment_id = a.id
+             JOIN exams e ON a.exam_id = e.id
+             JOIN halls h ON a.hall_id = h.id
+             WHERE ds.id = ?`,
+            [swapId]
+        );
+        if (!swap) return res.status(404).json({ error: 'Swap request not found.' });
+        if (swap.status !== 'Pending') {
+            return res.status(409).json({ error: `This swap request is already ${swap.status}.` });
+        }
+
+        if (action === 'reject') {
+            await db.runAsync(
+                "UPDATE duty_swaps SET status = 'Rejected', admin_note = ?, resolved_at = CURRENT_TIMESTAMP WHERE id = ?",
+                [adminNote || 'Request declined by admin', swapId]
+            );
+            return res.json({ message: 'Duty swap request rejected.' });
+        }
+
+        // Approve flow: validate replacement & prevent invigilator double-booking
+        const chosenId = replacementId || swap.suggested_invigilator_id;
+        if (!chosenId) {
+            return res.status(400).json({ error: 'Please select a replacement invigilator to approve.' });
+        }
+        if (chosenId === swap.current_invigilator_id) {
+            return res.status(400).json({ error: 'Replacement must be a different invigilator.' });
+        }
+
+        const replacement = await db.getAsync(
+            "SELECT id, username, name, email FROM users WHERE id = ? AND role = 'invigilator'",
+            [chosenId]
+        );
+        if (!replacement) {
+            return res.status(404).json({ error: 'Selected replacement invigilator not found.' });
+        }
+
+        const busyMap = await getBusyInvigilatorMapForAssignment(swap);
+        if (busyMap.has(chosenId)) {
+            return res.status(409).json({
+                error: `Conflict: ${replacement.name || replacement.username} is already assigned to ${busyMap.get(chosenId)}.`
+            });
+        }
+
+        await db.runAsync('BEGIN TRANSACTION');
+        await db.runAsync('UPDATE assignments SET invigilator_id = ? WHERE id = ?', [chosenId, swap.assignment_id]);
+        await db.runAsync(
+            "UPDATE duty_swaps SET status = 'Approved', assigned_invigilator_id = ?, admin_note = ?, resolved_at = CURRENT_TIMESTAMP WHERE id = ?",
+            [chosenId, adminNote || 'Approved and reassigned', swapId]
+        );
+        await db.runAsync('COMMIT');
+
+        // Non-blocking notification to new invigilator
+        sendInvigilatorNotifications([{
+            email: replacement.email,
+            name: replacement.name || replacement.username,
+            hall_name: swap.hall_name,
+            subject_name: swap.subject_name,
+            exam_date: swap.exam_date,
+            start_time: swap.start_time,
+            end_time: swap.end_time
+        }]).catch((e) => console.error('Swap email error:', e.message));
+
+        res.json({
+            message: `Duty swap approved and reassigned to ${replacement.name || replacement.username}.`,
+            assigned_invigilator: replacement.name || replacement.username
+        });
+    } catch (err) {
+        await db.runAsync('ROLLBACK').catch(() => {});
+        handleDbError(res, err, 'Failed to resolve duty swap');
+    }
 };
