@@ -5,7 +5,9 @@
   "main": "app.js",
   "scripts": {
     "start": "node app.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "migrate:passwords": "node scripts/migrate_passwords.js",
+    "test": "node scripts/smoke_test.js",
+    "test:phase1": "node scripts/test_phase1.js"
   },
   "dependencies": {
     "bcrypt": "^5.1.1",

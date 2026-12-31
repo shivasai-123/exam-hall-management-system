@@ -1,34 +1,78 @@
-// Check for file protocol usage
+// Warn if opened directly via file:// protocol
 if (window.location.protocol === 'file:') {
-    alert('⚠️ You are opening this file directly! The API will NOT work.\n\nPlease open "http://localhost:3000" in your browser instead.');
+    alert('You are opening this file directly. Please start the server and visit http://localhost:3000 instead.');
 }
 
-// Helper to make API calls
+// Safely escape user-controlled text before injecting into HTML
+function escapeHtml(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+// Non-blocking toast notifications
+function ensureToastContainer() {
+    let container = document.getElementById('toast-container');
+    if (!container) {
+        container = document.createElement('div');
+        container.id = 'toast-container';
+        container.className = 'toast-container';
+        document.body.appendChild(container);
+    }
+    return container;
+}
+
+function showToast(message, type = 'info', duration = 3500) {
+    const container = ensureToastContainer();
+    const toast = document.createElement('div');
+    toast.className = `toast toast-${type}`;
+    toast.textContent = message;
+    container.appendChild(toast);
+
+    requestAnimationFrame(() => toast.classList.add('show'));
+    setTimeout(() => {
+        toast.classList.remove('show');
+        setTimeout(() => toast.remove(), 250);
+    }, duration);
+}
+
+// Centralized API helper
 async function apiCall(url, method = 'GET', body = null) {
     const options = {
         method,
-        headers: {
-            'Content-Type': 'application/json'
-        }
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin'
     };
-    if (body) options.body = JSON.stringify(body);
+    if (body !== null && body !== undefined) {
+        options.body = JSON.stringify(body);
+    }
 
     try {
         const response = await fetch(url, options);
-        // Handle unauthorized globally
-        if (response.status === 401 || response.status === 403) {
-            // Optional: redirect to login if not on login page
-            // window.location.href = '/html/index.html'; 
+        const contentType = response.headers.get('content-type') || '';
+        const payload = contentType.includes('application/json')
+            ? await response.json()
+            : { message: await response.text() };
+
+        if (!response.ok) {
+            return {
+                ...payload,
+                error: payload.error || `Request failed (${response.status})`,
+                _status: response.status
+            };
         }
-        return await response.json();
+        return payload;
     } catch (error) {
         console.error('API Error:', error);
-        return { error: 'Network error occurred' };
+        return { error: 'Network error occurred. Please check if the server is running.' };
     }
 }
 
 // Handle login forms
-function handleLogin(formId, apiEndpoint) {
+function handleLogin(formId, apiEndpoint, alertElId = null) {
     const form = document.getElementById(formId);
     if (!form) return;
 
@@ -38,26 +82,37 @@ function handleLogin(formId, apiEndpoint) {
         const data = Object.fromEntries(formData.entries());
         const button = form.querySelector('button[type="submit"]');
         const originalText = button.innerText;
+        const alertEl = alertElId ? document.getElementById(alertElId) : null;
+
+        if (alertEl) {
+            alertEl.style.display = 'none';
+            alertEl.textContent = '';
+        }
 
         button.disabled = true;
-        button.innerText = 'Logging in...';
+        button.innerText = 'Signing in...';
 
         const result = await apiCall(apiEndpoint, 'POST', data);
 
         if (result.redirect) {
             window.location.href = result.redirect;
         } else {
-            alert(result.error || 'Login failed');
+            const msg = result.error || 'Login failed.';
+            if (alertEl) {
+                alertEl.className = 'alert alert-error';
+                alertEl.textContent = msg;
+                alertEl.style.display = 'block';
+            } else {
+                showToast(msg, 'error');
+            }
             button.disabled = false;
             button.innerText = originalText;
         }
     });
 }
 
-// Check session on dashboard pages
-// Check session on dashboard pages
+// Check session on protected dashboard pages
 async function checkAuth(requiredRole) {
-    // Note: Route changed to /api/auth/session in consoliated routes
     const result = await apiCall('/api/auth/session');
 
     if (!result.loggedIn) {
@@ -65,24 +120,22 @@ async function checkAuth(requiredRole) {
         return null;
     }
 
-    // If strict role check is needed (e.g. trying to access admin features via console)
     if (requiredRole && result.role !== requiredRole) {
-        alert('Unauthorized access');
+        showToast('Unauthorized access.', 'error');
         window.location.href = '/html/auth.html';
         return null;
     }
 
-    // Update UI with user info
     const userDisplay = document.getElementById('user-display');
     if (userDisplay && result.username) {
-        userDisplay.innerText = `Welcome, ${result.username}`;
+        userDisplay.textContent = `${result.username} (${result.role})`;
     }
 
-    return result; // Return full session info for usage
+    return result;
 }
 
-// Logout function
+// Logout
 async function logout() {
-    await apiCall('/api/auth/logout');
+    await apiCall('/api/auth/logout', 'POST');
     window.location.href = '/html/auth.html';
 }

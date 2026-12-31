@@ -1,55 +1,136 @@
-// --- GLOBAL SAFETY SHIELDS (PREVENT CRASHING) ---
-process.on('uncaughtException', (err) => {
-    console.error('CRITICAL ERROR CAUGHT:', err.message);
-    // Server stays alive!
-});
-
-process.on('unhandledRejection', (reason, promise) => {
-    console.error('UNHANDLED REJECTION:', reason);
-    // Server stays alive!
-});
-
-require('dotenv').config(); // Load environment variables from .env file
+require('dotenv').config();
+const crypto = require('crypto');
 const express = require('express');
 const path = require('path');
 const session = require('express-session');
-const bodyParser = require('body-parser');
+const multer = require('multer');
 const db = require('./database/db');
+const controller = require('./controllers/controllers');
 
 const app = express();
-const PORT = process.env.PORT || 3000;
+const PORT = Number(process.env.PORT) || 3000;
+const isProduction = process.env.NODE_ENV === 'production';
 
-// Middleware
-app.use(bodyParser.json());
-app.use(bodyParser.urlencoded({ extended: true }));
+// Validate or generate session secret
+let sessionSecret = process.env.SESSION_SECRET;
+if (!sessionSecret) {
+    if (isProduction) {
+        console.error('FATAL: SESSION_SECRET must be set in production.');
+        process.exit(1);
+    }
+    sessionSecret = crypto.randomBytes(32).toString('hex');
+    console.warn('WARNING: SESSION_SECRET not set in .env; using a temporary secret for this run.');
+}
 
-// Session Setup
+// Security headers
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+});
+
+// Body parsing
+app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: true, limit: '1mb' }));
+
+// Session setup
+if (isProduction) {
+    app.set('trust proxy', 1);
+}
 app.use(session({
-    secret: process.env.SESSION_SECRET || 'ehms-default-secret-key', // Use env variable
+    name: 'ehms.sid',
+    secret: sessionSecret,
     resave: false,
-    saveUninitialized: true,
-    cookie: { secure: false } // Set to true if using HTTPS
+    saveUninitialized: false,
+    cookie: {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: isProduction && process.env.COOKIE_SECURE === 'true',
+        maxAge: 1000 * 60 * 60 * 8 // 8 hours
+    }
 }));
 
-// Static Files
+// Static files
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Routes
-// Consolidated Routes
+// Health check endpoint
+app.get('/api/health', (req, res) => {
+    db.get('SELECT 1 AS ok', [], (err) => {
+        if (err) {
+            return res.status(503).json({ status: 'error', database: 'disconnected' });
+        }
+        res.json({
+            status: 'ok',
+            database: 'connected',
+            uptime: Math.floor(process.uptime()),
+            timestamp: new Date().toISOString()
+        });
+    });
+});
+
+// API Routes
 const routes = require('./routes/routes');
 app.use('/api', routes);
 
+// 404 handler for unknown API routes
+app.use('/api/*', (req, res) => {
+    res.status(404).json({ error: `API endpoint not found: ${req.method} ${req.originalUrl}` });
+});
+
+// Default landing page
 app.get('/', (req, res) => {
     res.redirect('/html/auth.html');
 });
 
-// Final Error Handling Middleware (Keep Server Alive)
+// Centralized Error Handling Middleware
 app.use((err, req, res, next) => {
-    console.error('SERVER ERROR:', err.stack);
-    res.status(500).json({ error: 'Internal Server Error', details: err.message });
+    if (err instanceof multer.MulterError) {
+        const message = err.code === 'LIMIT_FILE_SIZE'
+            ? 'File is too large. Please upload a smaller file.'
+            : err.message;
+        return res.status(400).json({ error: message });
+    }
+    if (err.type === 'entity.parse.failed') {
+        return res.status(400).json({ error: 'Invalid JSON request body.' });
+    }
+    if (err.status && err.status >= 400 && err.status < 500) {
+        return res.status(err.status).json({ error: err.message });
+    }
+    console.error('SERVER ERROR:', err.stack || err.message);
+    res.status(500).json({
+        error: 'Internal Server Error',
+        details: isProduction ? undefined : err.message
+    });
 });
 
-// Start Server
-app.listen(PORT, () => {
-    console.log(`Server running on http://localhost:${PORT}`);
-});
+// Start server only when run directly (allows importing app in tests)
+if (require.main === module) {
+    controller.startReminderCron();
+    const server = app.listen(PORT, () => {
+        console.log(`Server running on http://localhost:${PORT}`);
+    });
+
+    const shutdown = (signal) => {
+        console.log(`\nReceived ${signal}. Shutting down gracefully...`);
+        server.close(() => {
+            db.close((err) => {
+                if (err) console.error('Error closing database:', err.message);
+                process.exit(0);
+            });
+        });
+    };
+
+    process.on('SIGINT', () => shutdown('SIGINT'));
+    process.on('SIGTERM', () => shutdown('SIGTERM'));
+    process.on('unhandledRejection', (reason) => {
+        console.error('UNHANDLED REJECTION:', reason);
+    });
+    process.on('uncaughtException', (err) => {
+        console.error('UNCAUGHT EXCEPTION:', err);
+        shutdown('uncaughtException');
+    });
+}
+
+module.exports = app;

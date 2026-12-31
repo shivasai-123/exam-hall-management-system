@@ -1,5 +1,6 @@
 const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
+const bcrypt = require('bcrypt');
 
 const dbPath = path.resolve(__dirname, 'exam_hall.db');
 
@@ -8,8 +9,26 @@ const db = new sqlite3.Database(dbPath, (err) => {
         console.error('Error opening database ' + dbPath + ': ' + err.message);
     } else {
         console.log('Connected to the SQLite database.');
+        // Enforce foreign key constraints on every connection
+        db.run('PRAGMA foreign_keys = ON');
         initDb();
     }
+});
+
+// Promise helpers for cleaner async/await flows while preserving callback compatibility
+db.getAsync = (sql, params = []) => new Promise((resolve, reject) => {
+    db.get(sql, params, (err, row) => (err ? reject(err) : resolve(row)));
+});
+
+db.allAsync = (sql, params = []) => new Promise((resolve, reject) => {
+    db.all(sql, params, (err, rows) => (err ? reject(err) : resolve(rows)));
+});
+
+db.runAsync = (sql, params = []) => new Promise((resolve, reject) => {
+    db.run(sql, params, function (err) {
+        if (err) reject(err);
+        else resolve({ lastID: this.lastID, changes: this.changes });
+    });
 });
 
 function initDb() {
@@ -45,6 +64,58 @@ function initDb() {
             signature_path TEXT
         )`);
 
+        // Exams Table (Phase 1: target eligibility + seating mode metadata)
+        db.run(`CREATE TABLE IF NOT EXISTS exams (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            subject_code TEXT,
+            subject_name TEXT NOT NULL,
+            exam_date TEXT NOT NULL,
+            start_time TEXT NOT NULL,
+            end_time TEXT NOT NULL,
+            target_departments TEXT DEFAULT '',
+            target_year TEXT DEFAULT '',
+            target_section TEXT DEFAULT '',
+            seating_mode TEXT DEFAULT 'alternate_branch'
+        )`);
+
+        // Halls Table (Phase 1: optional 2D grid rows & cols)
+        db.run(`CREATE TABLE IF NOT EXISTS halls (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            hall_name TEXT UNIQUE NOT NULL,
+            capacity INTEGER NOT NULL,
+            location TEXT,
+            rows INTEGER,
+            cols INTEGER
+        )`);
+
+        // Seating Arrangement Table (Phase 1: 2D seat_row & seat_col)
+        db.run(`CREATE TABLE IF NOT EXISTS seating (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            exam_id INTEGER NOT NULL,
+            student_id INTEGER NOT NULL,
+            hall_id INTEGER NOT NULL,
+            seat_number TEXT NOT NULL,
+            seat_row INTEGER,
+            seat_col INTEGER,
+            attendance TEXT DEFAULT 'Not Marked',
+            FOREIGN KEY (exam_id) REFERENCES exams(id) ON DELETE CASCADE,
+            FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
+            FOREIGN KEY (hall_id) REFERENCES halls(id) ON DELETE CASCADE,
+            UNIQUE(exam_id, student_id)
+        )`);
+
+        // Invigilator Assignments Table
+        db.run(`CREATE TABLE IF NOT EXISTS assignments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            exam_id INTEGER NOT NULL,
+            hall_id INTEGER NOT NULL,
+            invigilator_id INTEGER NOT NULL,
+            FOREIGN KEY (exam_id) REFERENCES exams(id) ON DELETE CASCADE,
+            FOREIGN KEY (hall_id) REFERENCES halls(id) ON DELETE CASCADE,
+            FOREIGN KEY (invigilator_id) REFERENCES users(id) ON DELETE CASCADE,
+            UNIQUE(exam_id, hall_id)
+        )`);
+
         // Results Table
         db.run(`CREATE TABLE IF NOT EXISTS results (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -53,8 +124,8 @@ function initDb() {
             marks INTEGER,
             grade TEXT,
             remarks TEXT,
-            FOREIGN KEY (student_id) REFERENCES students(id),
-            FOREIGN KEY (exam_id) REFERENCES exams(id),
+            FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
+            FOREIGN KEY (exam_id) REFERENCES exams(id) ON DELETE CASCADE,
             UNIQUE(student_id, exam_id)
         )`);
 
@@ -67,54 +138,10 @@ function initDb() {
             status TEXT DEFAULT 'Pending',
             response TEXT,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (student_id) REFERENCES students(id)
+            FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE
         )`);
 
-        // Exams Table
-        db.run(`CREATE TABLE IF NOT EXISTS exams (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            subject_code TEXT,
-            subject_name TEXT NOT NULL,
-            exam_date TEXT NOT NULL,
-            start_time TEXT NOT NULL,
-            end_time TEXT NOT NULL
-        )`);
-
-        // Halls Table
-        db.run(`CREATE TABLE IF NOT EXISTS halls (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            hall_name TEXT UNIQUE NOT NULL,
-            capacity INTEGER NOT NULL,
-            location TEXT
-        )`);
-
-        // Seating Arrangement Table
-        db.run(`CREATE TABLE IF NOT EXISTS seating (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            exam_id INTEGER NOT NULL,
-            student_id INTEGER NOT NULL,
-            hall_id INTEGER NOT NULL,
-            seat_number TEXT NOT NULL,
-            attendance TEXT DEFAULT 'Not Marked',
-            FOREIGN KEY (exam_id) REFERENCES exams(id),
-            FOREIGN KEY (student_id) REFERENCES students(id),
-            FOREIGN KEY (hall_id) REFERENCES halls(id),
-            UNIQUE(exam_id, student_id)
-        )`);
-
-        // Invigilator Assignments Table
-        db.run(`CREATE TABLE IF NOT EXISTS assignments (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            exam_id INTEGER NOT NULL,
-            hall_id INTEGER NOT NULL,
-            invigilator_id INTEGER NOT NULL,
-            FOREIGN KEY (exam_id) REFERENCES exams(id),
-            FOREIGN KEY (hall_id) REFERENCES halls(id),
-            FOREIGN KEY (invigilator_id) REFERENCES users(id),
-            UNIQUE(exam_id, hall_id)
-        )`);
-
-        // Migration logic
+        // Backward-compatible migrations for older database files
         const columnsToAdd = [
             { table: 'users', col: 'email TEXT' },
             { table: 'users', col: 'employee_id TEXT' },
@@ -126,36 +153,64 @@ function initDb() {
             { table: 'students', col: 'photo_path TEXT' },
             { table: 'students', col: 'signature_path TEXT' },
             { table: 'students', col: 'section TEXT' },
-            { table: 'seating', col: "attendance TEXT DEFAULT 'Not Marked'" }
+            { table: 'exams', col: "target_departments TEXT DEFAULT ''" },
+            { table: 'exams', col: "target_year TEXT DEFAULT ''" },
+            { table: 'exams', col: "target_section TEXT DEFAULT ''" },
+            { table: 'exams', col: "seating_mode TEXT DEFAULT 'alternate_branch'" },
+            { table: 'halls', col: 'rows INTEGER' },
+            { table: 'halls', col: 'cols INTEGER' },
+            { table: 'seating', col: "attendance TEXT DEFAULT 'Not Marked'" },
+            { table: 'seating', col: 'seat_row INTEGER' },
+            { table: 'seating', col: 'seat_col INTEGER' }
         ];
 
-        columnsToAdd.forEach(item => {
-            db.run(`ALTER TABLE ${item.table} ADD COLUMN ${item.col}`, (err) => {
-                // Ignore if exists
+        columnsToAdd.forEach((item) => {
+            db.run(`ALTER TABLE ${item.table} ADD COLUMN ${item.col}`, () => {
+                // Ignore "duplicate column name" errors
             });
         });
 
-        // Seed default admin
-        const bcrypt = require('bcrypt');
-        const adminPassword = 'admin';
+        // Useful indexes for faster lookups
+        db.run('CREATE INDEX IF NOT EXISTS idx_seating_exam ON seating(exam_id)');
+        db.run('CREATE INDEX IF NOT EXISTS idx_seating_student ON seating(student_id)');
+        db.run('CREATE INDEX IF NOT EXISTS idx_seating_hall ON seating(hall_id)');
+        db.run('CREATE INDEX IF NOT EXISTS idx_assignments_exam ON assignments(exam_id)');
+        db.run('CREATE INDEX IF NOT EXISTS idx_results_student ON results(student_id)');
+        db.run('CREATE INDEX IF NOT EXISTS idx_queries_student ON queries(student_id)');
+        db.run('CREATE INDEX IF NOT EXISTS idx_exams_date ON exams(exam_date)');
+
+        // Seed default admin if none exists
+        const adminUsername = process.env.DEFAULT_ADMIN_USERNAME || 'admin';
+        const adminPassword = process.env.DEFAULT_ADMIN_PASSWORD || 'admin';
         const saltRounds = 10;
 
         db.get("SELECT id FROM users WHERE role = 'admin'", (err, row) => {
+            if (err) {
+                console.error('Error checking admin user:', err.message);
+                return;
+            }
             if (!row) {
-                bcrypt.hash(adminPassword, saltRounds, (err, hash) => {
-                    if (err) console.error(err);
-                    else {
-                        db.run("INSERT INTO users (username, password, role, name, admin_id, designation) VALUES (?, ?, ?, ?, ?, ?)",
-                            ['admin', hash, 'admin', 'Administrator', 'ADM001', 'System Admin'],
-                            (err) => {
-                                if (err) console.error("Error creating default admin:", err.message);
-                                else console.log("Default admin created.");
-                            });
+                bcrypt.hash(adminPassword, saltRounds, (hashErr, hash) => {
+                    if (hashErr) {
+                        console.error('Error hashing default admin password:', hashErr);
+                        return;
                     }
+                    db.run(
+                        'INSERT INTO users (username, password, role, name, admin_id, designation) VALUES (?, ?, ?, ?, ?, ?)',
+                        [adminUsername, hash, 'admin', 'Administrator', 'ADM001', 'System Admin'],
+                        (insertErr) => {
+                            if (insertErr) console.error('Error creating default admin:', insertErr.message);
+                            else {
+                                console.log(`Default admin created (username: ${adminUsername}).`);
+                                if (!process.env.DEFAULT_ADMIN_PASSWORD) {
+                                    console.warn('SECURITY WARNING: Default admin password is "admin". Change it after logging in!');
+                                }
+                            }
+                        }
+                    );
                 });
             }
         });
-
     });
 }
 
