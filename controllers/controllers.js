@@ -24,6 +24,13 @@ const {
     normalizeSpreadsheetTime,
     buildSampleTemplateBuffer
 } = require('../utils/academicHelpers');
+const {
+    TOKEN_PREFIX,
+    createQrToken,
+    verifyQrToken,
+    generateQrBuffer,
+    generateQrDataUrl
+} = require('../utils/qrHelpers');
 
 const SALT_ROUNDS = 10;
 const BASE_URL = (process.env.BASE_URL || `http://localhost:${process.env.PORT || 3000}`).replace(/\/+$/, '');
@@ -1760,7 +1767,7 @@ exports.exportSeatingPDF = (req, res) => {
     });
 };
 
-exports.exportHallTicketPDF = (req, res) => {
+exports.exportHallTicketPDF = async (req, res) => {
     const targetStudentId = (req.session.role === 'admin' && req.query.student_id)
         ? req.query.student_id
         : (req.session.role === 'student' ? req.session.userId : null);
@@ -1780,16 +1787,20 @@ exports.exportHallTicketPDF = (req, res) => {
         ORDER BY e.exam_date ASC, e.start_time ASC
     `;
 
-    db.all(query, [targetStudentId], (err, rows) => {
-        if (err) return handleDbError(res, err, 'Failed to generate hall ticket');
-        if (!rows || rows.length === 0) return res.status(404).send('No hall ticket found yet. Seating may not be generated.');
+    try {
+        const rows = await db.allAsync(query, [targetStudentId]);
+        if (!rows || rows.length === 0) {
+            return res.status(404).send('No hall ticket found yet. Seating may not be generated.');
+        }
+
+        const s = rows[0];
+        const qrToken = createQrToken(s.id, s.roll_no);
+        const qrBuffer = await generateQrBuffer(qrToken);
 
         const doc = new PDFDocument({ margin: 40, size: 'A4' });
         res.setHeader('Content-Type', 'application/pdf');
-        res.setHeader('Content-Disposition', `attachment; filename="HallTicket_${rows[0].roll_no}.pdf"`);
+        res.setHeader('Content-Disposition', `attachment; filename="HallTicket_${s.roll_no}.pdf"`);
         doc.pipe(res);
-
-        const s = rows[0];
 
         doc.fillColor('#1e3a8a').font('Helvetica-Bold').fontSize(22).text('EXAM HALL MANAGEMENT SYSTEM', { align: 'center' });
         doc.fillColor('#111827').fontSize(13).text('OFFICIAL ADMIT CARD / HALL TICKET', { align: 'center' });
@@ -1839,19 +1850,25 @@ exports.exportHallTicketPDF = (req, res) => {
             currentY += 24;
         });
 
-        doc.y = currentY + 55;
+        doc.y = currentY + 45;
         const sigY = doc.y;
         if (s.signature_path) {
             try {
                 const p = path.join(__dirname, '../public', s.signature_path);
-                if (fs.existsSync(p)) doc.image(p, 40, sigY - 35, { width: 100, height: 35 });
+                if (fs.existsSync(p)) doc.image(p, 40, sigY - 30, { width: 100, height: 35 });
             } catch (_) {}
         }
-        doc.font('Helvetica-Bold').fontSize(10).text('Signature of Student', 40, sigY + 10);
-        doc.text('(Digitally Issued)', 390, sigY - 12, { align: 'center', width: 160 });
-        doc.text('Controller of Examinations', 390, sigY + 10, { align: 'center', width: 160 });
+        doc.font('Helvetica-Bold').fontSize(10).text('Signature of Student', 40, sigY + 12);
 
-        doc.moveDown(3);
+        // Embedded Signed QR Code (center)
+        doc.image(qrBuffer, 250, sigY - 30, { width: 82, height: 82 });
+        doc.font('Helvetica').fontSize(7).text('Scan to Verify Attendance', 236, sigY + 55, { align: 'center', width: 110 });
+
+        doc.font('Helvetica-Bold').fontSize(10);
+        doc.text('(Digitally Issued)', 390, sigY - 12, { align: 'center', width: 160 });
+        doc.text('Controller of Examinations', 390, sigY + 12, { align: 'center', width: 160 });
+
+        doc.y = sigY + 80;
         doc.font('Helvetica-Bold').fontSize(11).text('INSTRUCTIONS', 40, doc.y, { align: 'center', width: 515, underline: true });
         doc.moveDown(0.5);
         doc.font('Helvetica').fontSize(9);
@@ -1866,7 +1883,9 @@ exports.exportHallTicketPDF = (req, res) => {
         });
 
         doc.end();
-    });
+    } catch (err) {
+        handleDbError(res, err, 'Failed to generate hall ticket');
+    }
 };
 
 
@@ -2575,5 +2594,309 @@ exports.resolveDutySwap = async (req, res) => {
     } catch (err) {
         await db.runAsync('ROLLBACK').catch(() => {});
         handleDbError(res, err, 'Failed to resolve duty swap');
+    }
+};
+
+
+/* ===========================
+   PHASE 3: QR PASS, QR CHECK-IN & ANALYTICS
+   =========================== */
+
+exports.getStudentQrPass = async (req, res) => {
+    const targetStudentId = (req.session.role === 'admin' && req.query.student_id)
+        ? req.query.student_id
+        : (req.session.role === 'student' ? req.session.userId : null);
+
+    if (!targetStudentId) {
+        return res.status(400).json({ error: 'Student ID is required.' });
+    }
+
+    try {
+        const student = await db.getAsync(
+            'SELECT id, roll_no, name, department, section FROM students WHERE id = ?',
+            [targetStudentId]
+        );
+        if (!student) return res.status(404).json({ error: 'Student not found.' });
+
+        const token = createQrToken(student.id, student.roll_no);
+        const qrDataUrl = await generateQrDataUrl(token);
+        res.json({
+            token,
+            qr_data_url: qrDataUrl,
+            roll_no: student.roll_no,
+            name: student.name,
+            department: student.department,
+            section: student.section
+        });
+    } catch (err) {
+        handleDbError(res, err, 'Failed to generate QR pass');
+    }
+};
+
+exports.qrCheckInAttendance = async (req, res) => {
+    const rawInput = cleanStr(req.body.token || req.body.roll_no);
+    const examId = req.body.exam_id ? Number(req.body.exam_id) : null;
+    const action = cleanStr(req.body.action || 'present').toLowerCase();
+    const allowRollFallback = req.body.allow_roll_fallback !== false;
+
+    if (!rawInput) {
+        return res.status(400).json({ error: 'QR token or Roll Number is required.' });
+    }
+    if (!['verify', 'present', 'absent'].includes(action)) {
+        return res.status(400).json({ error: 'Action must be verify, present, or absent.' });
+    }
+
+    try {
+        let student = null;
+        let verifiedBy = 'QR Signature';
+
+        if (rawInput.startsWith(`${TOKEN_PREFIX}.`)) {
+            const verification = verifyQrToken(rawInput);
+            if (!verification.valid) {
+                return res.status(400).json({ error: verification.error });
+            }
+            student = await db.getAsync(
+                'SELECT id, roll_no, name, father_name, department, section, year_semester, photo_path FROM students WHERE id = ? AND UPPER(roll_no) = ?',
+                [verification.studentId, verification.rollNo]
+            );
+        } else if (allowRollFallback) {
+            verifiedBy = 'Manual Roll No';
+            student = await db.getAsync(
+                'SELECT id, roll_no, name, father_name, department, section, year_semester, photo_path FROM students WHERE UPPER(roll_no) = ?',
+                [rawInput.toUpperCase()]
+            );
+        } else {
+            return res.status(400).json({ error: 'Invalid QR token format.' });
+        }
+
+        if (!student) {
+            return res.status(404).json({ error: 'No matching student found for this QR code / Roll Number.' });
+        }
+
+        let sql = `
+            SELECT s.id AS seating_id, s.exam_id, s.hall_id, s.seat_number, s.attendance,
+                   h.hall_name, h.location,
+                   e.subject_code, e.subject_name, e.exam_date, e.start_time, e.end_time,
+                   a.invigilator_id
+            FROM seating s
+            JOIN halls h ON s.hall_id = h.id
+            JOIN exams e ON s.exam_id = e.id
+            LEFT JOIN assignments a ON (a.exam_id = s.exam_id AND a.hall_id = s.hall_id)
+            WHERE s.student_id = ?
+        `;
+        const params = [student.id];
+        if (examId) {
+            sql += ' AND s.exam_id = ?';
+            params.push(examId);
+        }
+        sql += ' ORDER BY e.exam_date ASC, e.start_time ASC';
+
+        const seatingRows = await db.allAsync(sql, params);
+        if (seatingRows.length === 0) {
+            return res.status(404).json({
+                error: examId
+                    ? `${student.name} (${student.roll_no}) is not seated for the selected exam.`
+                    : `${student.name} (${student.roll_no}) has no seating allocations yet.`,
+                student
+            });
+        }
+
+        // If no exam_id was chosen and student has multiple exams, return options so invigilator picks the active exam
+        if (!examId && seatingRows.length > 1) {
+            return res.json({
+                verified: true,
+                verified_by: verifiedBy,
+                needs_exam_selection: true,
+                message: `${student.name} (${student.roll_no}) is seated in ${seatingRows.length} exams. Select the exam to mark attendance.`,
+                student,
+                seating_options: seatingRows
+            });
+        }
+
+        const activeSeating = seatingRows[0];
+        let hallMismatchWarning = null;
+        if (req.session.role === 'invigilator') {
+            const myExamAssigns = await db.allAsync(
+                'SELECT hall_id FROM assignments WHERE exam_id = ? AND invigilator_id = ?',
+                [activeSeating.exam_id, req.session.userId]
+            );
+            if (myExamAssigns.length > 0 && !myExamAssigns.some((a) => a.hall_id === activeSeating.hall_id)) {
+                hallMismatchWarning = `Notice: ${student.roll_no} is seated in ${activeSeating.hall_name} (not your assigned hall).`;
+            }
+        }
+
+        let markedStatus = activeSeating.attendance;
+        if (action === 'present' || action === 'absent') {
+            markedStatus = action === 'present' ? 'Present' : 'Absent';
+            await db.runAsync('UPDATE seating SET attendance = ? WHERE id = ?', [markedStatus, activeSeating.seating_id]);
+            activeSeating.attendance = markedStatus;
+        }
+
+        res.json({
+            verified: true,
+            verified_by: verifiedBy,
+            needs_exam_selection: false,
+            marked_status: markedStatus,
+            hall_mismatch_warning: hallMismatchWarning,
+            message: action === 'verify'
+                ? `Verified ${student.name} (${student.roll_no}) — Seat ${activeSeating.seat_number}.`
+                : `${student.name} (${student.roll_no}) marked ${markedStatus} in ${activeSeating.hall_name} (${activeSeating.seat_number}).`,
+            student,
+            seating: activeSeating
+        });
+    } catch (err) {
+        handleDbError(res, err, 'QR attendance check-in failed');
+    }
+};
+
+exports.getAnalytics = async (req, res) => {
+    try {
+        const [
+            totals,
+            attendanceByExam,
+            hallUtilization,
+            departmentBreakdown,
+            gradeRows,
+            resultAgg,
+            queryAgg,
+            swapAgg
+        ] = await Promise.all([
+            db.getAsync(`
+                SELECT
+                    (SELECT COUNT(*) FROM students) AS total_students,
+                    (SELECT COUNT(*) FROM exams) AS total_exams,
+                    (SELECT COUNT(*) FROM halls) AS total_halls,
+                    (SELECT COALESCE(SUM(capacity), 0) FROM halls) AS total_capacity,
+                    (SELECT COUNT(*) FROM seating) AS total_seated,
+                    (SELECT COUNT(*) FROM seating WHERE attendance = 'Present') AS total_present,
+                    (SELECT COUNT(*) FROM seating WHERE attendance = 'Absent') AS total_absent
+            `),
+            db.allAsync(`
+                SELECT e.id AS exam_id, e.subject_code, e.subject_name, e.exam_date,
+                       COUNT(s.id) AS total,
+                       SUM(CASE WHEN s.attendance = 'Present' THEN 1 ELSE 0 END) AS present,
+                       SUM(CASE WHEN s.attendance = 'Absent' THEN 1 ELSE 0 END) AS absent,
+                       SUM(CASE WHEN s.attendance IS NULL OR s.attendance = 'Not Marked' THEN 1 ELSE 0 END) AS not_marked
+                FROM exams e
+                LEFT JOIN seating s ON s.exam_id = e.id
+                GROUP BY e.id
+                ORDER BY e.exam_date ASC, e.start_time ASC
+            `),
+            db.allAsync(`
+                SELECT h.id AS hall_id, h.hall_name, h.capacity,
+                       COALESCE(MAX(sub.cnt), 0) AS max_seated
+                FROM halls h
+                LEFT JOIN (
+                    SELECT hall_id, exam_id, COUNT(*) AS cnt
+                    FROM seating
+                    GROUP BY hall_id, exam_id
+                ) sub ON sub.hall_id = h.id
+                GROUP BY h.id
+                ORDER BY h.hall_name ASC
+            `),
+            db.allAsync(`
+                SELECT UPPER(COALESCE(NULLIF(TRIM(st.department), ''), 'GENERAL')) AS department,
+                       COUNT(DISTINCT st.id) AS student_count,
+                       SUM(CASE WHEN s.attendance = 'Present' THEN 1 ELSE 0 END) AS present_count,
+                       SUM(CASE WHEN s.attendance = 'Absent' THEN 1 ELSE 0 END) AS absent_count
+                FROM students st
+                LEFT JOIN seating s ON s.student_id = st.id
+                GROUP BY UPPER(COALESCE(NULLIF(TRIM(st.department), ''), 'GENERAL'))
+                ORDER BY student_count DESC, department ASC
+            `),
+            db.allAsync(`
+                SELECT UPPER(COALESCE(NULLIF(TRIM(grade), ''), 'N/A')) AS grade, COUNT(*) AS count
+                FROM results
+                GROUP BY UPPER(COALESCE(NULLIF(TRIM(grade), ''), 'N/A'))
+            `),
+            db.getAsync(`
+                SELECT COUNT(*) AS total_results,
+                       ROUND(AVG(marks), 1) AS avg_marks,
+                       SUM(CASE WHEN marks >= 40 THEN 1 ELSE 0 END) AS pass_count,
+                       SUM(CASE WHEN marks < 40 THEN 1 ELSE 0 END) AS fail_count
+                FROM results
+            `),
+            db.getAsync(`
+                SELECT COUNT(*) AS total_queries,
+                       SUM(CASE WHEN status = 'Pending' THEN 1 ELSE 0 END) AS pending,
+                       SUM(CASE WHEN status = 'Resolved' THEN 1 ELSE 0 END) AS resolved
+                FROM queries
+            `),
+            db.getAsync(`
+                SELECT SUM(CASE WHEN status = 'Pending' THEN 1 ELSE 0 END) AS pending,
+                       SUM(CASE WHEN status = 'Approved' THEN 1 ELSE 0 END) AS approved,
+                       SUM(CASE WHEN status = 'Rejected' THEN 1 ELSE 0 END) AS rejected
+                FROM duty_swaps
+            `)
+        ]);
+
+        const markedTotal = Number(totals.total_present || 0) + Number(totals.total_absent || 0);
+        const overallAttendanceRate = markedTotal > 0
+            ? Math.round((Number(totals.total_present || 0) / markedTotal) * 1000) / 10
+            : 0;
+
+        const totalResults = Number(resultAgg?.total_results || 0);
+        const passRate = totalResults > 0
+            ? Math.round((Number(resultAgg.pass_count || 0) / totalResults) * 1000) / 10
+            : 0;
+
+        const totalQueries = Number(queryAgg?.total_queries || 0);
+        const queryResolutionRate = totalQueries > 0
+            ? Math.round((Number(queryAgg.resolved || 0) / totalQueries) * 1000) / 10
+            : 0;
+
+        const hallUtilData = hallUtilization.map((h) => ({
+            ...h,
+            utilization_pct: h.capacity > 0 ? Math.min(100, Math.round((Number(h.max_seated || 0) / h.capacity) * 100)) : 0
+        }));
+
+        const gradeOrder = ['O', 'A+', 'A', 'B+', 'B', 'C', 'F'];
+        const gradeMap = new Map(gradeRows.map((r) => [r.grade, r.count]));
+        const orderedGrades = [];
+        gradeOrder.forEach((g) => {
+            if (gradeMap.has(g)) {
+                orderedGrades.push({ grade: g, count: gradeMap.get(g) });
+                gradeMap.delete(g);
+            }
+        });
+        for (const [g, count] of gradeMap.entries()) {
+            orderedGrades.push({ grade: g, count });
+        }
+
+        res.json({
+            summary: {
+                total_students: totals.total_students || 0,
+                total_exams: totals.total_exams || 0,
+                total_halls: totals.total_halls || 0,
+                total_capacity: totals.total_capacity || 0,
+                total_seated: totals.total_seated || 0,
+                overall_attendance_rate: overallAttendanceRate,
+                avg_marks: resultAgg?.avg_marks ?? 0,
+                pass_rate: passRate,
+                total_results: totalResults,
+                total_queries: totalQueries,
+                resolved_queries: queryAgg?.resolved || 0,
+                query_resolution_rate: queryResolutionRate
+            },
+            attendance_by_exam: attendanceByExam,
+            hall_utilization: hallUtilData,
+            department_breakdown: departmentBreakdown,
+            grade_distribution: orderedGrades,
+            result_pass_fail: {
+                pass: resultAgg?.pass_count || 0,
+                fail: resultAgg?.fail_count || 0
+            },
+            query_breakdown: {
+                pending: queryAgg?.pending || 0,
+                resolved: queryAgg?.resolved || 0
+            },
+            swap_breakdown: {
+                pending: swapAgg?.pending || 0,
+                approved: swapAgg?.approved || 0,
+                rejected: swapAgg?.rejected || 0
+            }
+        });
+    } catch (err) {
+        handleDbError(res, err, 'Failed to compute analytics');
     }
 };

@@ -8,6 +8,8 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="../css/style.css">
     <script src="../js/main.js"></script>
+    <script src="/vendor/chart.umd.min.js"></script>
+    <script src="/vendor/jsQR.js"></script>
     <style>
         .section-container { display: none; margin-top: 0.75rem; }
         .active-section { display: block; }
@@ -95,6 +97,11 @@
                         <h3>Duty Swaps</h3>
                         <p class="text-muted">Review invigilator swaps</p>
                     </div>
+                    <div class="card dash-card" onclick="navigate('analytics')">
+                        <div class="dash-icon">📈</div>
+                        <h3>Analytics &amp; Insights</h3>
+                        <p class="text-muted">Charts, rates &amp; hall usage</p>
+                    </div>
                 </div>
             </div>
 
@@ -149,6 +156,19 @@
                                 </div>
                                 <input type="file" id="sig-input" accept="image/png,image/jpeg" style="display:none" onchange="uploadMedia('signature')">
                                 <button class="btn btn-secondary btn-sm" style="width: 100%;" onclick="document.getElementById('sig-input').click()">Upload Signature</button>
+                            </div>
+                        </div>
+
+                        <!-- DIGITAL QR ADMIT PASS -->
+                        <div class="qr-pass-box">
+                            <img id="student-qr-img" class="qr-pass-img" alt="QR Pass" style="display:none;" />
+                            <div style="flex:1; min-width:170px;">
+                                <strong style="font-size:0.9rem;">📱 Digital QR Admit Pass</strong>
+                                <div class="text-muted" style="font-size:0.78rem;">Signed verification code embedded on your Hall Ticket PDF.</div>
+                                <code id="student-qr-token" class="qr-token-pill">Loading...</code>
+                                <div>
+                                    <button type="button" class="btn btn-secondary btn-sm" onclick="copyStudentQrToken()">Copy Token</button>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -221,6 +241,7 @@
                             <div class="view-toggle">
                                 <button type="button" id="invig-tab-table" class="active" onclick="setInvigView('table')">Table</button>
                                 <button type="button" id="invig-tab-grid" onclick="setInvigView('grid')">Seat Map</button>
+                                <button type="button" id="invig-tab-qr" onclick="setInvigView('qr')">QR Scanner</button>
                             </div>
                         </div>
                         <div class="toolbar">
@@ -269,6 +290,41 @@
                     <div id="invig-seat-map-wrap" style="display:none;">
                         <p class="text-muted">Select an exam above to inspect the visual hall seat map. Click any occupied seat to mark attendance.</p>
                         <div id="invig-seat-map-container"></div>
+                    </div>
+                    <div id="invig-qr-wrap" style="display:none;">
+                        <div class="qr-scanner-grid">
+                            <div>
+                                <div class="toolbar mb-3">
+                                    <button type="button" id="qr-cam-start" class="btn btn-primary btn-sm" onclick="startQrCamera()">📷 Start Camera</button>
+                                    <button type="button" id="qr-cam-stop" class="btn btn-danger btn-sm" style="display:none;" onclick="stopQrCamera()">Stop Camera</button>
+                                    <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('qr-file-input').click()">Scan Image File</button>
+                                    <input type="file" id="qr-file-input" accept="image/*" style="display:none" onchange="scanQrFromImageFile(this)">
+                                </div>
+                                <div class="qr-video-frame" id="qr-video-box">
+                                    <span id="qr-cam-placeholder" style="padding:1rem;text-align:center;">Click <strong>Start Camera</strong> to scan a Hall Ticket QR code, upload a QR screenshot, or paste a token on the right.</span>
+                                    <video id="qr-video" playsinline muted style="display:none;"></video>
+                                    <canvas id="qr-canvas" style="display:none;"></canvas>
+                                </div>
+                                <div class="mt-2" style="display:flex;align-items:center;gap:0.5rem;">
+                                    <input type="checkbox" id="qr-auto-present" checked style="width:auto;">
+                                    <label for="qr-auto-present" style="margin:0;font-size:0.85rem;">Automatically mark <strong>Present</strong> on valid scan</label>
+                                </div>
+                            </div>
+
+                            <div>
+                                <form id="qr-manual-form">
+                                    <div class="form-group">
+                                        <label class="form-label">Scan / Paste QR Token or Roll No</label>
+                                        <div class="toolbar">
+                                            <input type="text" id="qr-token-input" class="form-control" style="flex:1;" placeholder="e.g. EHMS1.12.24R21A0501... or Roll No" required>
+                                            <button type="submit" class="btn btn-primary btn-sm">Check In</button>
+                                        </div>
+                                    </div>
+                                </form>
+                                <div id="qr-scan-result" class="qr-result-card" style="display:none;"></div>
+                                <div id="qr-recent-log" class="mt-4"></div>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -649,6 +705,36 @@
                 <p class="text-center text-muted">No swap requests yet.</p>
             </div>
         </div>
+
+        <!-- ANALYTICS & INSIGHTS (Admin) -->
+        <div id="section-analytics" class="section-container">
+            <div class="section-header">
+                <h2>Analytics &amp; Insights</h2>
+                <div class="toolbar">
+                    <button onclick="loadAdminAnalytics()" class="btn btn-primary btn-sm">Refresh Charts</button>
+                    <button onclick="navigate('dashboard')" class="btn btn-secondary">← Back</button>
+                </div>
+            </div>
+            <div id="analytics-kpi-grid" class="stats-grid"></div>
+            <div class="analytics-grid">
+                <div class="chart-card">
+                    <h4 style="margin-bottom:0.75rem;">📊 Attendance by Exam</h4>
+                    <div class="chart-canvas-wrap"><canvas id="chart-attendance-exam"></canvas></div>
+                </div>
+                <div class="chart-card">
+                    <h4 style="margin-bottom:0.75rem;">🏫 Hall Utilization vs Capacity</h4>
+                    <div class="chart-canvas-wrap"><canvas id="chart-hall-util"></canvas></div>
+                </div>
+                <div class="chart-card">
+                    <h4 style="margin-bottom:0.75rem;">🎓 Grade Distribution</h4>
+                    <div class="chart-canvas-wrap"><canvas id="chart-grades"></canvas></div>
+                </div>
+                <div class="chart-card">
+                    <h4 style="margin-bottom:0.75rem;">🧬 Students by Department</h4>
+                    <div class="chart-canvas-wrap"><canvas id="chart-departments"></canvas></div>
+                </div>
+            </div>
+        </div>
     </main>
 
     <!-- MODALS -->
@@ -768,7 +854,7 @@
         function closeModal(id) { document.getElementById(id).style.display = 'none'; }
 
         function navigate(sectionId, updateHash = true) {
-            const adminOnly = ['manage-exams', 'manage-halls', 'manage-students', 'manage-invigilators', 'generate-seating', 'reports', 'manage-results', 'help-desk-admin', 'manage-notices', 'duty-swaps'];
+            const adminOnly = ['manage-exams', 'manage-halls', 'manage-students', 'manage-invigilators', 'generate-seating', 'reports', 'manage-results', 'help-desk-admin', 'manage-notices', 'duty-swaps', 'analytics'];
             if (adminOnly.includes(sectionId) && currentSession && currentSession.role !== 'admin') {
                 sectionId = 'dashboard';
             }
@@ -814,6 +900,7 @@
                 loadStudentResults();
                 loadStudentQueries();
                 loadPortalNotices('student-notices-container');
+                loadStudentQrPass();
             } else if (role === 'invigilator') {
                 document.getElementById('invigilator-view').style.display = 'block';
                 await loadInvigExamOptions();
@@ -996,6 +1083,8 @@
                 loadAdminNotices();
             } else if (section === 'duty-swaps') {
                 loadAdminSwaps();
+            } else if (section === 'analytics') {
+                loadAdminAnalytics();
             }
         }
 
@@ -1588,8 +1677,11 @@
             invigViewMode = mode;
             document.getElementById('invig-tab-table').classList.toggle('active', mode === 'table');
             document.getElementById('invig-tab-grid').classList.toggle('active', mode === 'grid');
+            document.getElementById('invig-tab-qr').classList.toggle('active', mode === 'qr');
             document.getElementById('invig-table-wrap').style.display = mode === 'table' ? 'block' : 'none';
             document.getElementById('invig-seat-map-wrap').style.display = mode === 'grid' ? 'block' : 'none';
+            document.getElementById('invig-qr-wrap').style.display = mode === 'qr' ? 'block' : 'none';
+            if (mode !== 'qr') stopQrCamera();
             if (mode === 'grid') loadInvigSeatMap();
         }
 
@@ -1996,6 +2088,323 @@
             if (examId) params.set('exam_id', examId);
             const endpoint = format === 'csv' ? '/api/export-seating-csv' : '/api/export-seating';
             window.open(`${endpoint}?${params.toString()}`, '_blank');
+        }
+
+        // --- PHASE 3: STUDENT QR PASS, QR SCANNER & ANALYTICS CHARTS ---
+        async function loadStudentQrPass() {
+            const res = await apiCall('/api/student/qr');
+            if (res.error) return;
+            const img = document.getElementById('student-qr-img');
+            const tok = document.getElementById('student-qr-token');
+            if (img && res.qr_data_url) {
+                img.src = res.qr_data_url;
+                img.style.display = 'block';
+            }
+            if (tok) tok.textContent = res.token;
+        }
+
+        async function copyStudentQrToken() {
+            const token = document.getElementById('student-qr-token')?.textContent || '';
+            if (!token) return;
+            try {
+                await navigator.clipboard.writeText(token);
+                showToast('QR token copied!', 'success', 1800);
+            } catch (_) {
+                showToast('Copy failed — select and copy manually.', 'warning');
+            }
+        }
+
+        let qrStream = null;
+        let qrAnimFrame = null;
+        let lastScannedValue = '';
+        let lastScannedAt = 0;
+        const qrRecentLog = [];
+
+        async function startQrCamera() {
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                return showToast('Camera API not supported here. Use Image File or paste token instead.', 'warning', 4500);
+            }
+            try {
+                qrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+                const video = document.getElementById('qr-video');
+                video.srcObject = qrStream;
+                await video.play();
+                video.style.display = 'block';
+                document.getElementById('qr-cam-placeholder').style.display = 'none';
+                document.getElementById('qr-cam-start').style.display = 'none';
+                document.getElementById('qr-cam-stop').style.display = 'inline-flex';
+                scanQrFrameLoop();
+            } catch (err) {
+                showToast('Could not access camera: ' + err.message, 'error', 4500);
+            }
+        }
+
+        function stopQrCamera() {
+            if (qrAnimFrame) {
+                cancelAnimationFrame(qrAnimFrame);
+                qrAnimFrame = null;
+            }
+            if (qrStream) {
+                qrStream.getTracks().forEach(t => t.stop());
+                qrStream = null;
+            }
+            const video = document.getElementById('qr-video');
+            if (video) {
+                video.srcObject = null;
+                video.style.display = 'none';
+            }
+            const ph = document.getElementById('qr-cam-placeholder');
+            if (ph) ph.style.display = 'block';
+            const btnStart = document.getElementById('qr-cam-start');
+            const btnStop = document.getElementById('qr-cam-stop');
+            if (btnStart) btnStart.style.display = 'inline-flex';
+            if (btnStop) btnStop.style.display = 'none';
+        }
+
+        function scanQrFrameLoop() {
+            const video = document.getElementById('qr-video');
+            const canvas = document.getElementById('qr-canvas');
+            if (!qrStream || !video || video.readyState !== video.HAVE_ENOUGH_DATA) {
+                if (qrStream) qrAnimFrame = requestAnimationFrame(scanQrFrameLoop);
+                return;
+            }
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            if (typeof jsQR === 'function') {
+                const code = jsQR(imgData.data, imgData.width, imgData.height, { inversionAttempts: 'dontInvert' });
+                if (code && code.data) {
+                    const now = Date.now();
+                    if (code.data !== lastScannedValue || now - lastScannedAt > 3000) {
+                        lastScannedValue = code.data;
+                        lastScannedAt = now;
+                        document.getElementById('qr-token-input').value = code.data;
+                        submitQrCheckIn(code.data);
+                    }
+                }
+            }
+            qrAnimFrame = requestAnimationFrame(scanQrFrameLoop);
+        }
+
+        function scanQrFromImageFile(input) {
+            const file = input.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+                const img = new Image();
+                img.onload = () => {
+                    const canvas = document.getElementById('qr-canvas');
+                    canvas.width = img.width;
+                    canvas.height = img.height;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0);
+                    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                    const code = typeof jsQR === 'function' ? jsQR(imgData.data, imgData.width, imgData.height) : null;
+                    input.value = '';
+                    if (!code || !code.data) {
+                        return showToast('No QR code detected in this image.', 'warning');
+                    }
+                    document.getElementById('qr-token-input').value = code.data;
+                    submitQrCheckIn(code.data);
+                };
+                img.src = reader.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        document.getElementById('qr-manual-form')?.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const val = document.getElementById('qr-token-input').value.trim();
+            if (val) submitQrCheckIn(val);
+        });
+
+        async function submitQrCheckIn(tokenValue, overrideExamId = null, overrideAction = null) {
+            const examId = overrideExamId || document.getElementById('invig-exam-filter')?.value || null;
+            const autoPresent = document.getElementById('qr-auto-present')?.checked;
+            const action = overrideAction || (autoPresent ? 'present' : 'verify');
+
+            const res = await apiCall('/api/attendance/qr-checkin', 'POST', {
+                token: tokenValue,
+                exam_id: examId,
+                action
+            });
+
+            const box = document.getElementById('qr-scan-result');
+            box.style.display = 'block';
+
+            if (res.error) {
+                box.className = 'qr-result-card error';
+                box.innerHTML = `<strong>Verification Failed</strong><div class="mt-2">${escapeHtml(res.error)}</div>`;
+                return showToast(res.error, 'error');
+            }
+
+            if (res.needs_exam_selection) {
+                window._pendingQrToken = tokenValue;
+                window._pendingQrAction = action;
+                box.className = 'qr-result-card';
+                box.innerHTML = `
+                    <strong>${escapeHtml(res.student.name)} (${escapeHtml(res.student.roll_no)})</strong>
+                    <p class="text-muted mt-2">${escapeHtml(res.message)}</p>
+                    <div class="toolbar mt-2">
+                        ${res.seating_options.map(opt => `
+                            <button type="button" class="btn btn-primary btn-sm" onclick="submitQrCheckIn(window._pendingQrToken, ${Number(opt.exam_id)}, window._pendingQrAction)">
+                                ${escapeHtml(opt.subject_name)} (${escapeHtml(opt.hall_name)} / ${escapeHtml(opt.seat_number)})
+                            </button>
+                        `).join('')}
+                    </div>
+                `;
+                return;
+            }
+
+            const s = res.seating;
+            const st = res.student;
+            window._activeQrToken = tokenValue;
+            box.className = 'qr-result-card verified';
+            box.innerHTML = `
+                <div style="display:flex; gap:0.9rem; align-items:center; flex-wrap:wrap;">
+                    ${st.photo_path ? `<img src="${escapeHtml(st.photo_path)}" class="thumb-img" style="width:60px;height:60px;" alt="Photo">` : ''}
+                    <div style="flex:1;">
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+                            <strong style="font-size:1rem;">${escapeHtml(st.name)} (${escapeHtml(st.roll_no)})</strong>
+                            <span class="badge-success">${escapeHtml(res.verified_by)}</span>
+                        </div>
+                        <div class="text-muted" style="font-size:0.84rem;">${escapeHtml(st.department)} / Sec ${escapeHtml(st.section || 'A')} &bull; ${escapeHtml(s.subject_name)}</div>
+                        <div style="font-size:0.88rem;margin-top:0.25rem;">Hall: <strong>${escapeHtml(s.hall_name)}</strong> &bull; Seat: <strong>${escapeHtml(s.seat_number)}</strong> &bull; Status: <strong>${escapeHtml(s.attendance)}</strong></div>
+                    </div>
+                </div>
+                ${res.hall_mismatch_warning ? `<div class="alert alert-warning mt-2" style="margin-bottom:0.4rem;">${escapeHtml(res.hall_mismatch_warning)}</div>` : ''}
+                <div class="toolbar mt-2">
+                    <button type="button" class="btn btn-sm" style="background:#059669;color:#fff;" onclick="markQrSeat(${Number(s.seating_id)}, 'Present', window._activeQrToken, ${Number(s.exam_id)})">Mark Present</button>
+                    <button type="button" class="btn btn-danger btn-sm" onclick="markQrSeat(${Number(s.seating_id)}, 'Absent', window._activeQrToken, ${Number(s.exam_id)})">Mark Absent</button>
+                </div>
+            `;
+
+            qrRecentLog.unshift({
+                time: new Date().toLocaleTimeString(),
+                roll_no: st.roll_no,
+                name: st.name,
+                seat: s.seat_number,
+                status: s.attendance
+            });
+            if (qrRecentLog.length > 6) qrRecentLog.pop();
+            document.getElementById('qr-recent-log').innerHTML = `
+                <div style="font-size:0.82rem;font-weight:700;color:#475569;margin-bottom:0.35rem;">Recent Scans</div>
+                ${qrRecentLog.map(item => `<div style="font-size:0.8rem;padding:0.25rem 0;border-bottom:1px solid #e2e8f0;">${escapeHtml(item.time)} — <strong>${escapeHtml(item.roll_no)}</strong> (${escapeHtml(item.seat)}) → <span class="badge-neutral">${escapeHtml(item.status)}</span></div>`).join('')}
+            `;
+
+            showToast(res.message, 'success', 2500);
+            loadInvigSeating();
+        }
+
+        async function markQrSeat(seatingId, status, tokenValue, examId) {
+            const res = await apiCall('/api/update-attendance', 'POST', { seating_id: seatingId, status });
+            if (res.error) return showToast(res.error, 'error');
+            submitQrCheckIn(tokenValue, examId, 'verify');
+            loadInvigSeating();
+        }
+
+        const analyticsCharts = {};
+
+        function destroyChart(key) {
+            if (analyticsCharts[key]) {
+                analyticsCharts[key].destroy();
+                delete analyticsCharts[key];
+            }
+        }
+
+        async function loadAdminAnalytics() {
+            const data = await apiCall('/api/analytics');
+            if (data.error) return showToast(data.error, 'error');
+
+            const sum = data.summary;
+            document.getElementById('analytics-kpi-grid').innerHTML = `
+                <div class="stat-card stat-success"><div class="stat-label">Attendance Rate</div><div class="stat-value">${sum.overall_attendance_rate}%</div></div>
+                <div class="stat-card stat-info"><div class="stat-label">Average Marks</div><div class="stat-value">${sum.avg_marks ?? 0}</div></div>
+                <div class="stat-card stat-success"><div class="stat-label">Pass Rate</div><div class="stat-value">${sum.pass_rate}%</div></div>
+                <div class="stat-card"><div class="stat-label">Query Resolution</div><div class="stat-value">${sum.query_resolution_rate}%</div></div>
+                <div class="stat-card stat-info"><div class="stat-label">Seated / Capacity</div><div class="stat-value">${sum.total_seated} / ${sum.total_capacity}</div></div>
+            `;
+
+            if (typeof Chart !== 'function') {
+                return showToast('Chart library failed to load.', 'warning');
+            }
+
+            // 1. Attendance by Exam (Stacked Bar)
+            destroyChart('att');
+            const attCtx = document.getElementById('chart-attendance-exam').getContext('2d');
+            analyticsCharts.att = new Chart(attCtx, {
+                type: 'bar',
+                data: {
+                    labels: data.attendance_by_exam.map(e => e.subject_name),
+                    datasets: [
+                        { label: 'Present', data: data.attendance_by_exam.map(e => e.present), backgroundColor: '#10b981' },
+                        { label: 'Absent', data: data.attendance_by_exam.map(e => e.absent), backgroundColor: '#ef4444' },
+                        { label: 'Pending', data: data.attendance_by_exam.map(e => e.not_marked), backgroundColor: '#94a3b8' }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true, ticks: { precision: 0 } } }
+                }
+            });
+
+            // 2. Hall Utilization vs Capacity
+            destroyChart('hall');
+            const hallCtx = document.getElementById('chart-hall-util').getContext('2d');
+            analyticsCharts.hall = new Chart(hallCtx, {
+                type: 'bar',
+                data: {
+                    labels: data.hall_utilization.map(h => h.hall_name),
+                    datasets: [
+                        { label: 'Capacity', data: data.hall_utilization.map(h => h.capacity), backgroundColor: '#cbd5e1' },
+                        { label: 'Peak Seated', data: data.hall_utilization.map(h => h.max_seated), backgroundColor: '#2563eb' }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+                }
+            });
+
+            // 3. Grade Distribution
+            destroyChart('grades');
+            const gradeCtx = document.getElementById('chart-grades').getContext('2d');
+            analyticsCharts.grades = new Chart(gradeCtx, {
+                type: 'bar',
+                data: {
+                    labels: data.grade_distribution.map(g => g.grade),
+                    datasets: [{
+                        label: 'Students',
+                        data: data.grade_distribution.map(g => g.count),
+                        backgroundColor: ['#059669', '#10b981', '#2563eb', '#3b82f6', '#f59e0b', '#fb923c', '#ef4444']
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+                }
+            });
+
+            // 4. Department Breakdown
+            destroyChart('depts');
+            const deptCtx = document.getElementById('chart-departments').getContext('2d');
+            analyticsCharts.depts = new Chart(deptCtx, {
+                type: 'doughnut',
+                data: {
+                    labels: data.department_breakdown.map(d => d.department),
+                    datasets: [{
+                        data: data.department_breakdown.map(d => d.student_count),
+                        backgroundColor: ['#1e3a8a', '#059669', '#d97706', '#7c3aed', '#e11d48', '#0891b2', '#4f46e5', '#64748b']
+                    }]
+                },
+                options: { responsive: true, maintainAspectRatio: false }
+            });
         }
     </script>
 </body>

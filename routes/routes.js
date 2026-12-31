@@ -96,8 +96,9 @@ router.post('/auth/logout', controller.logout);
 router.get('/auth/session', controller.checkSession);
 router.post('/auth/change-password', checkAuth, controller.changePassword);
 
-// --- DASHBOARD STATS ---
+// --- DASHBOARD STATS & ANALYTICS ---
 router.get('/stats', checkAdmin, controller.getStats);
+router.get('/analytics', checkAdmin, controller.getAnalytics);
 
 // --- EXAM MANAGEMENT ---
 router.get('/exams', checkAuth, controller.getExams);
@@ -148,6 +149,8 @@ router.get('/seating/grid', checkAdminOrInvig, controller.getSeatingGrid);
 router.get('/seating', checkAuth, controller.getSeating);
 router.delete('/seating/:examId', checkAdmin, controller.clearSeating);
 router.post('/update-attendance', checkAdminOrInvig, controller.updateAttendance);
+router.post('/attendance/qr-checkin', checkAdminOrInvig, controller.qrCheckInAttendance);
+router.get('/student/qr', checkAuth, controller.getStudentQrPass);
 router.get('/export-seating', checkAdminOrInvig, controller.exportSeatingPDF);
 router.get('/export-seating-csv', checkAdminOrInvig, controller.exportSeatingCSV);
 router.get('/export-hall-ticket', checkAuth, controller.exportHallTicketPDF);

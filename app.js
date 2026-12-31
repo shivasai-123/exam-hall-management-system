@@ -52,8 +52,14 @@ app.use(session({
     }
 }));
 
-// Static files
+// Static files & local vendor assets (offline-safe)
 app.use(express.static(path.join(__dirname, 'public')));
+app.get('/vendor/chart.umd.min.js', (req, res) => {
+    res.sendFile(path.join(__dirname, 'node_modules', 'chart.js', 'dist', 'chart.umd.min.js'));
+});
+app.get('/vendor/jsQR.js', (req, res) => {
+    res.sendFile(path.join(__dirname, 'node_modules', 'jsqr', 'dist', 'jsQR.js'));
+});
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {

@@ -16,6 +16,8 @@ A full-stack **Node.js + Express + SQLite** web application for managing exams, 
   - **Visual Seat Grid**: Color-coded interactive hall seat map (available in both Admin **Generate Seating** and Invigilator **Seat Map** view) showing empty seats, branch legend, attendance status dots, and same-branch neighbor warnings.
 - **Attendance Tracking & Reports**: Live present/absent/pending summary cards, filtering by exam/department, and **PDF + CSV** master report exports.
 - **Student Admit Card (Hall Ticket PDF)**: Includes student details, exam schedule, hall/seat allocation, passport photo, and digital signature.
+- **QR Code Hall Tickets & Scanner (Phase 3)**: HMAC-signed QR codes embedded on Admit Card PDFs and shown on the Student QR Pass; Invigilators can verify & mark attendance via live webcam, uploaded QR image, or token/roll number input.
+- **Interactive Analytics Dashboard (Phase 3)**: Live `Chart.js` visualizations for Exam Attendance, Hall Utilization vs Capacity, Grade Distribution, and Department Breakdown (served locally without external CDN reliance).
 - **Help Desk**: Students can submit queries and track admin responses.
 - **Security Hardening**: Strict role-based access control on all API endpoints, XSS-safe HTML escaping, strict MIME/extension upload filtering, foreign-key enforcement with cascading cleanup, security headers, and session regeneration on login.
 - **Scheduled Reminders**: Daily email reminder cron job at 09:00 server time for next-day exams (when SMTP is configured).
@@ -65,7 +67,7 @@ Students imported via Excel/CSV use their **Roll No** as both username and defau
 | :--- | :--- | :--- |
 | Health | `GET /api/health` | Public |
 | Auth | `POST /api/auth/login`, `POST /api/auth/register`, `POST /api/auth/logout`, `GET /api/auth/session`, `POST /api/auth/change-password` | Public / Auth |
-| Stats | `GET /api/stats` | Admin |
+| Stats & Analytics | `GET /api/stats`, `GET /api/analytics` | Admin |
 | Exams | `GET /api/exams`, `GET /api/exams/:id/readiness`, `POST /api/exams`, `PUT /api/exams/:id`, `DELETE /api/exams/:id` | Auth (read) / Admin (write) |
 | Halls | `GET /api/halls`, `POST /api/halls`, `PUT /api/halls/:id`, `DELETE /api/halls/:id` | Auth (read) / Admin (write) |
 | Students | `GET /api/students`, `POST /api/students`, `PUT /api/students/:id`, `DELETE /api/students/:id`, `POST /api/students/bulk-import` | Admin |
@@ -73,7 +75,7 @@ Students imported via Excel/CSV use their **Roll No** as both username and defau
 | Invigilators | `GET /api/invigilators`, `POST /api/invigilators`, `PUT /api/invigilators/:id`, `DELETE /api/invigilators/:id` | Admin |
 | Templates & Bulk | `GET /api/templates/:type`, `POST /api/students/bulk-import`, `POST /api/exams/bulk-import`, `POST /api/results/bulk-import` | Admin |
 | Assignments & Swaps | `GET /api/assignments`, `GET /api/export-duty-order`, `GET/POST /api/duty-swaps`, `GET /api/duty-swaps/:id/candidates`, `POST /api/duty-swaps/:id/resolve` | Admin / Invigilator |
-| Seating | `POST /api/generate-seating`, `GET /api/seating`, `GET /api/seating/grid`, `DELETE /api/seating/:examId`, `POST /api/update-attendance` | Admin / Staff / Self (student) |
+| Seating | `POST /api/generate-seating`, `GET /api/seating`, `GET /api/seating/grid`, `DELETE /api/seating/:examId`, `POST /api/update-attendance`, `POST /api/attendance/qr-checkin`, `GET /api/student/qr` | Admin / Staff / Self (student) |
 | Exports | `GET /api/export-seating` (PDF), `GET /api/export-seating-csv` (CSV), `GET /api/export-hall-ticket` (PDF) | Staff / Self (student) |
 | Results | `GET /api/results`, `POST /api/results`, `DELETE /api/results/:id` | Self (student) / Admin |
 | Notices | `GET /api/notices`, `POST /api/notices`, `PUT /api/notices/:id`, `DELETE /api/notices/:id` | Auth (scoped read) / Admin (write) |
