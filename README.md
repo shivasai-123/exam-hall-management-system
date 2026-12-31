@@ -4,7 +4,10 @@ A full-stack **Node.js + Express + SQLite** web application for managing exams, 
 
 ## Features
 
-- **Role-Based Portals**: Dedicated dashboards for **Admin**, **Invigilator**, and **Student** accounts with session-based authentication (`bcrypt` password hashing + `express-session` with `httpOnly` / `SameSite=Lax` cookies).
+- **Role-Based Portals**: Dedicated dashboards for **Admin**, **Invigilator**, and **Student** accounts with session-based authentication (`bcrypt` password hashing + `express-session` backed by `connect-sqlite3` persistent SQLite sessions with `httpOnly` / `SameSite=Lax` cookies).
+- **Forgot Password & OTP Recovery (Phase 4)**: 2-step email OTP verification via Nodemailer with bcrypt-hashed 6-digit OTPs, configurable expiry (`OTP_EXPIRY_MINUTES`), max-attempt lockouts, single-use enforcement, and zero email-existence leakage.
+- **Immutable Audit Logs (Phase 4)**: Records logins, logouts, password recovery, exam/hall/student/invigilator/notice/query/result CRUD, seating generation, QR/manual attendance updates, and duty swaps with an Admin viewer featuring role/action filters, search, and pagination.
+- **Server-Side Pagination & Dark Mode (Phase 4)**: Paginated APIs & UI controls (`10/20/50` rows/page) across Students, Exams, Invigilators, Results, Queries, Notices, Attendance/Seating Reports, and Audit Logs, plus a persisted Light/Dark theme across all portals and Chart.js charts.
 - **Full CRUD Management (Admin)**: Create, edit, search, and delete Exams, Halls, Students, Invigilators, and Results.
 - **Bulk Imports & Templates (Phase 2)**: One-click downloadable `.xlsx` sample templates (`Students`, `Exams`, `Results`) and bulk import for Students, Exams (with conflict checks), and Results (with automatic grade calculation: `O`, `A+`, `A`, `B+`, `B`, `C`, `F`).
 - **Notice Board & Circulars (Phase 2)**: Publish `Normal`, `Important`, or `Urgent` announcements targeted to All, Students, or Invigilators, with optional email broadcast.
@@ -24,7 +27,7 @@ A full-stack **Node.js + Express + SQLite** web application for managing exams, 
 
 ## Tech Stack
 
-- **Backend**: Node.js, Express 4, SQLite 3, `bcrypt`, `express-session`, `multer`, `pdfkit`, `xlsx`, `nodemailer`, `node-cron`
+- **Backend**: Node.js, Express 4, SQLite 3, `bcrypt`, `express-session`, `connect-sqlite3`, `multer`, `pdfkit`, `xlsx`, `qrcode`, `jsqr`, `chart.js`, `nodemailer`, `node-cron`
 - **Frontend**: Responsive HTML5, CSS3, Vanilla JavaScript (zero build step required)
 
 ## Getting Started
@@ -35,7 +38,7 @@ A full-stack **Node.js + Express + SQLite** web application for managing exams, 
    ```
 
 2. **Configure environment**
-   Copy `.env.example` to `.env` and set a strong `SESSION_SECRET` (and optional Gmail SMTP credentials for emails):
+   Copy `.env.example` to `.env` and set strong `SESSION_SECRET` and `QR_SECRET` values (plus optional `SESSION_DB_FILE`, `OTP_EXPIRY_MINUTES`, and Gmail SMTP credentials `EMAIL_USER` / `EMAIL_PASS`):
    ```bash
    cp .env.example .env
    ```
@@ -52,6 +55,15 @@ A full-stack **Node.js + Express + SQLite** web application for managing exams, 
    ```
    Open [http://localhost:3000](http://localhost:3000).
 
+5. **Run Verification Suites**
+   ```bash
+   npm test
+   npm run test:phase1
+   npm run test:phase2
+   npm run test:phase3
+   npm run test:phase4
+   ```
+
 ## Default Seeded Credentials
 
 When starting with an empty database, a default admin is seeded (override via `DEFAULT_ADMIN_USERNAME` and `DEFAULT_ADMIN_PASSWORD` in `.env`):
@@ -66,8 +78,9 @@ Students imported via Excel/CSV use their **Roll No** as both username and defau
 | Area | Endpoints | Access |
 | :--- | :--- | :--- |
 | Health | `GET /api/health` | Public |
-| Auth | `POST /api/auth/login`, `POST /api/auth/register`, `POST /api/auth/logout`, `GET /api/auth/session`, `POST /api/auth/change-password` | Public / Auth |
+| Auth & Settings | `POST /api/auth/login`, `POST /api/auth/register`, `POST /api/auth/logout`, `GET /api/auth/session`, `POST /api/auth/change-password`, `POST /api/auth/forgot-password`, `POST /api/auth/verify-otp`, `POST /api/auth/reset-password`, `GET/PUT/DELETE /api/preferences`, `PUT /api/profile` | Public / Auth |
 | Stats & Analytics | `GET /api/stats`, `GET /api/analytics` | Admin |
+| Audit Logs | `GET /api/audit-logs` | Admin (Read-Only) |
 | Exams | `GET /api/exams`, `GET /api/exams/:id/readiness`, `POST /api/exams`, `PUT /api/exams/:id`, `DELETE /api/exams/:id` | Auth (read) / Admin (write) |
 | Halls | `GET /api/halls`, `POST /api/halls`, `PUT /api/halls/:id`, `DELETE /api/halls/:id` | Auth (read) / Admin (write) |
 | Students | `GET /api/students`, `POST /api/students`, `PUT /api/students/:id`, `DELETE /api/students/:id`, `POST /api/students/bulk-import` | Admin |

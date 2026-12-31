@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const express = require('express');
 const path = require('path');
 const session = require('express-session');
+const SQLiteStore = require('connect-sqlite3')(session);
 const multer = require('multer');
 const db = require('./database/db');
 const controller = require('./controllers/controllers');
@@ -35,12 +36,21 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
-// Session setup
+// Persistent SQLite Session Store
 if (isProduction) {
     app.set('trust proxy', 1);
 }
+const sessionStore = new SQLiteStore({
+    dir: path.join(__dirname, 'database'),
+    db: process.env.SESSION_DB_FILE || 'sessions.db',
+    table: 'sessions',
+    concurrentDB: true
+});
+app.locals.sessionStore = sessionStore;
+
 app.use(session({
     name: 'ehms.sid',
+    store: sessionStore,
     secret: sessionSecret,
     resave: false,
     saveUninitialized: false,

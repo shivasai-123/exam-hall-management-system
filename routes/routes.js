@@ -95,10 +95,18 @@ router.get('/auth/logout', controller.logout);
 router.post('/auth/logout', controller.logout);
 router.get('/auth/session', controller.checkSession);
 router.post('/auth/change-password', checkAuth, controller.changePassword);
+router.post('/auth/forgot-password', controller.forgotPassword);
+router.post('/auth/verify-otp', controller.verifyOtp);
+router.post('/auth/reset-password', controller.resetPassword);
+router.get('/preferences', checkAuth, controller.getPreferences);
+router.put('/preferences', checkAuth, controller.updatePreferences);
+router.delete('/preferences', checkAuth, controller.resetPreferences);
+router.put('/profile', checkAuth, controller.updateOwnProfile);
 
-// --- DASHBOARD STATS & ANALYTICS ---
+// --- DASHBOARD STATS, ANALYTICS & AUDIT LOGS ---
 router.get('/stats', checkAdmin, controller.getStats);
 router.get('/analytics', checkAdmin, controller.getAnalytics);
+router.get('/audit-logs', checkAdmin, controller.getAuditLogs);
 
 // --- EXAM MANAGEMENT ---
 router.get('/exams', checkAuth, controller.getExams);

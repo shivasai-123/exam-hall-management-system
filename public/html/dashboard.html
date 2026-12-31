@@ -22,11 +22,29 @@
         <div class="nav-brand">EHMS Dashboard</div>
         <div class="nav-links">
             <span id="user-display" class="nav-link" style="color: var(--text-color);">Loading...</span>
+            <button type="button" data-theme-toggle class="btn btn-secondary btn-logout" onclick="toggleTheme()">🌙 Dark</button>
             <button onclick="navigate('dashboard')" class="btn btn-secondary btn-logout">Home</button>
+            <button onclick="navigate('preferences')" class="btn btn-secondary btn-logout">⚙️ Settings</button>
             <button onclick="openModal('password-modal')" class="btn btn-secondary btn-logout">Password</button>
             <button onclick="logout()" class="btn btn-primary btn-logout">Logout</button>
         </div>
     </nav>
+
+    <div id="admin-quick-nav" class="admin-quick-nav" aria-label="Administrator Sections">
+        <button type="button" class="admin-nav-pill active" data-nav="dashboard" onclick="navigate('dashboard')">🏠 Overview</button>
+        <button type="button" class="admin-nav-pill" data-nav="manage-exams" onclick="navigate('manage-exams')">📄 Exams</button>
+        <button type="button" class="admin-nav-pill" data-nav="manage-halls" onclick="navigate('manage-halls')">🏫 Halls</button>
+        <button type="button" class="admin-nav-pill" data-nav="manage-students" onclick="navigate('manage-students')">🎓 Students</button>
+        <button type="button" class="admin-nav-pill" data-nav="manage-invigilators" onclick="navigate('manage-invigilators')">👔 Invigilators</button>
+        <button type="button" class="admin-nav-pill" data-nav="generate-seating" onclick="navigate('generate-seating')">🪑 Seating</button>
+        <button type="button" class="admin-nav-pill" data-nav="reports" onclick="navigate('reports')">📊 Reports</button>
+        <button type="button" class="admin-nav-pill" data-nav="manage-results" onclick="navigate('manage-results')">🏆 Results</button>
+        <button type="button" class="admin-nav-pill" data-nav="help-desk-admin" onclick="navigate('help-desk-admin')">💬 Help Desk</button>
+        <button type="button" class="admin-nav-pill" data-nav="manage-notices" onclick="navigate('manage-notices')">📢 Notices</button>
+        <button type="button" class="admin-nav-pill" data-nav="duty-swaps" onclick="navigate('duty-swaps')">🔄 Swaps</button>
+        <button type="button" class="admin-nav-pill" data-nav="analytics" onclick="navigate('analytics')">📈 Analytics</button>
+        <button type="button" class="admin-nav-pill" data-nav="audit-logs" onclick="navigate('audit-logs')">🛡️ Audit Logs</button>
+    </div>
 
     <main class="container">
         <!-- MAIN DASHBOARD VIEW -->
@@ -102,6 +120,11 @@
                         <h3>Analytics &amp; Insights</h3>
                         <p class="text-muted">Charts, rates &amp; hall usage</p>
                     </div>
+                    <div class="card dash-card" onclick="navigate('audit-logs')">
+                        <div class="dash-icon">🛡️</div>
+                        <h3>Audit Logs</h3>
+                        <p class="text-muted">Security &amp; activity trail</p>
+                    </div>
                 </div>
             </div>
 
@@ -116,87 +139,108 @@
                         <a href="/api/export-hall-ticket" target="_blank" class="btn btn-secondary" style="font-weight: 700;">
                             📥 Download Admit Card
                         </a>
+                        <button type="button" class="btn btn-secondary" style="font-weight: 600;" onclick="navigate('preferences')">
+                            ⚙️ Customize Portal
+                        </button>
                     </div>
                 </div>
 
-                <div class="dashboard-grid" style="grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); align-items: start;">
-                    <div class="card" style="grid-column: 1 / -1;">
-                        <div class="section-header">
-                            <h3 style="margin:0;">📢 Notice Board &amp; Exam Circulars</h3>
-                            <button class="btn btn-secondary btn-sm" onclick="loadPortalNotices('student-notices-container')">Refresh</button>
-                        </div>
-                        <div id="student-notices-container">
-                            <p class="text-muted">Loading notices...</p>
-                        </div>
-                    </div>
+                <div class="student-kpi-row">
+                    <div class="stat-card stat-info"><div class="stat-label">Scheduled Exams</div><div class="stat-value" id="st-stat-exams">0</div></div>
+                    <div class="stat-card stat-success"><div class="stat-label">Published Results</div><div class="stat-value" id="st-stat-results">0</div></div>
+                    <div class="stat-card stat-warning"><div class="stat-label">Pending Queries</div><div class="stat-value" id="st-stat-queries">0</div></div>
+                    <div class="stat-card"><div class="stat-label">QR Admit Pass</div><div class="stat-value" id="st-stat-qr" style="font-size:1.15rem;">Ready</div></div>
+                </div>
 
-                    <div class="card">
-                        <h3 style="margin-bottom: 1rem;">📅 Exam Schedule &amp; Seating</h3>
-                        <div id="student-seating-container">
-                            <p class="text-muted">Loading your schedule...</p>
-                        </div>
+                <div id="student-notices-card" class="card">
+                    <div class="section-header">
+                        <h3 style="margin:0;">📢 Notice Board &amp; Exam Circulars</h3>
+                        <button class="btn btn-secondary btn-sm" onclick="loadPortalNotices('student-notices-container')">Refresh</button>
                     </div>
+                    <div id="student-notices-container">
+                        <p class="text-muted">Loading notices...</p>
+                    </div>
+                </div>
 
-                    <div class="card">
-                        <h3 style="margin-bottom: 0.4rem;">🆔 Profile &amp; Identity</h3>
-                        <p class="text-muted" style="font-size: 0.85rem; margin-bottom: 1.25rem;">JPG/PNG up to 2 MB required for admit card</p>
-                        <div class="grid-2" style="gap: 1.25rem;">
-                            <div style="text-align: center;">
-                                <label class="form-label">Passport Photo</label>
-                                <div class="preview-box" id="photo-preview" style="margin: 0.5rem auto 0.75rem;">
-                                    <span class="text-muted" style="font-size: 0.75rem;">No Photo</span>
-                                </div>
-                                <input type="file" id="photo-input" accept="image/png,image/jpeg" style="display:none" onchange="uploadMedia('photo')">
-                                <button class="btn btn-secondary btn-sm" style="width: 100%;" onclick="document.getElementById('photo-input').click()">Upload Photo</button>
+                <div class="student-main-grid">
+                    <div class="student-col-main">
+                        <div class="card">
+                            <div class="section-header">
+                                <h3 style="margin:0;">📅 Exam Schedule &amp; Seating</h3>
+                                <button class="btn btn-secondary btn-sm" onclick="loadStudentSeating()">Refresh</button>
                             </div>
-                            <div style="text-align: center;">
-                                <label class="form-label">Digital Signature</label>
-                                <div class="preview-box" id="sig-preview" style="margin: 0.5rem auto 0.75rem;">
-                                    <span class="text-muted" style="font-size: 0.75rem;">No Signature</span>
-                                </div>
-                                <input type="file" id="sig-input" accept="image/png,image/jpeg" style="display:none" onchange="uploadMedia('signature')">
-                                <button class="btn btn-secondary btn-sm" style="width: 100%;" onclick="document.getElementById('sig-input').click()">Upload Signature</button>
+                            <div id="student-seating-container">
+                                <p class="text-muted">Loading your schedule...</p>
                             </div>
                         </div>
 
-                        <!-- DIGITAL QR ADMIT PASS -->
-                        <div class="qr-pass-box">
-                            <img id="student-qr-img" class="qr-pass-img" alt="QR Pass" style="display:none;" />
-                            <div style="flex:1; min-width:170px;">
-                                <strong style="font-size:0.9rem;">📱 Digital QR Admit Pass</strong>
-                                <div class="text-muted" style="font-size:0.78rem;">Signed verification code embedded on your Hall Ticket PDF.</div>
-                                <code id="student-qr-token" class="qr-token-pill">Loading...</code>
-                                <div>
-                                    <button type="button" class="btn btn-secondary btn-sm" onclick="copyStudentQrToken()">Copy Token</button>
-                                </div>
+                        <div class="card">
+                            <div class="section-header">
+                                <h3 style="margin:0;">🎓 Official Exam Results</h3>
+                                <button class="btn btn-secondary btn-sm" onclick="loadStudentResults()">Refresh</button>
+                            </div>
+                            <div class="table-container">
+                                <table>
+                                    <thead>
+                                        <tr><th>Date</th><th>Subject</th><th>Marks</th><th>Grade</th><th>Remarks</th></tr>
+                                    </thead>
+                                    <tbody id="student-results-body">
+                                        <tr><td colspan="5" class="text-center text-muted">No results published yet.</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <div class="section-header">
+                                <h3 style="margin:0;">💬 Help Desk / Queries</h3>
+                                <button class="btn btn-primary btn-sm" onclick="openModal('query-modal')">Raise New Query</button>
+                            </div>
+                            <div id="student-queries-container">
+                                <p class="text-center text-muted">No queries raised.</p>
                             </div>
                         </div>
                     </div>
 
-                    <div class="card" style="grid-column: 1 / -1;">
-                        <div class="section-header">
-                            <h3 style="margin:0;">🎓 Official Exam Results</h3>
-                            <button class="btn btn-secondary btn-sm" onclick="loadStudentResults()">Refresh</button>
-                        </div>
-                        <div class="table-container">
-                            <table>
-                                <thead>
-                                    <tr><th>Date</th><th>Subject</th><th>Marks</th><th>Grade</th><th>Remarks</th></tr>
-                                </thead>
-                                <tbody id="student-results-body">
-                                    <tr><td colspan="5" class="text-center text-muted">No results published yet.</td></tr>
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
+                    <div class="student-col-side">
+                        <div class="card">
+                            <div class="section-header" style="margin-bottom:0.35rem;">
+                                <h3 style="margin:0;">🆔 Profile &amp; Identity</h3>
+                                <button type="button" class="btn btn-secondary btn-sm" onclick="navigate('preferences')">Edit Info</button>
+                            </div>
+                            <p class="text-muted" style="font-size: 0.85rem; margin-bottom: 1.15rem;">JPG/PNG up to 2 MB required for Admit Card PDF</p>
+                            <div class="grid-2" style="gap: 1rem;">
+                                <div style="text-align: center;">
+                                    <label class="form-label">Passport Photo</label>
+                                    <div class="preview-box" id="photo-preview" style="margin: 0.45rem auto 0.7rem;">
+                                        <span class="text-muted" style="font-size: 0.75rem;">No Photo</span>
+                                    </div>
+                                    <input type="file" id="photo-input" accept="image/png,image/jpeg" style="display:none" onchange="uploadMedia('photo')">
+                                    <button class="btn btn-secondary btn-sm" style="width: 100%;" onclick="document.getElementById('photo-input').click()">Upload Photo</button>
+                                </div>
+                                <div style="text-align: center;">
+                                    <label class="form-label">Digital Signature</label>
+                                    <div class="preview-box" id="sig-preview" style="margin: 0.45rem auto 0.7rem;">
+                                        <span class="text-muted" style="font-size: 0.75rem;">No Signature</span>
+                                    </div>
+                                    <input type="file" id="sig-input" accept="image/png,image/jpeg" style="display:none" onchange="uploadMedia('signature')">
+                                    <button class="btn btn-secondary btn-sm" style="width: 100%;" onclick="document.getElementById('sig-input').click()">Upload Signature</button>
+                                </div>
+                            </div>
 
-                    <div class="card" style="grid-column: 1 / -1;">
-                        <div class="section-header">
-                            <h3 style="margin:0;">💬 Help Desk / Queries</h3>
-                            <button class="btn btn-primary btn-sm" onclick="openModal('query-modal')">Raise New Query</button>
-                        </div>
-                        <div id="student-queries-container">
-                            <p class="text-center text-muted">No queries raised.</p>
+                            <!-- DIGITAL QR ADMIT PASS -->
+                            <div class="qr-pass-box">
+                                <img id="student-qr-img" class="qr-pass-img" alt="QR Pass" style="display:none;" />
+                                <div style="flex:1; min-width:160px;">
+                                    <strong style="font-size:0.9rem;">📱 Digital QR Admit Pass</strong>
+                                    <div class="text-muted" style="font-size:0.78rem;">Signed verification code embedded on your Hall Ticket PDF.</div>
+                                    <code id="student-qr-token" class="qr-token-pill">Loading...</code>
+                                    <div class="toolbar">
+                                        <button type="button" class="btn btn-secondary btn-sm" onclick="copyStudentQrToken()">Copy Token</button>
+                                        <a href="/api/export-hall-ticket" target="_blank" class="btn btn-primary btn-sm">Hall Ticket PDF</a>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -206,29 +250,31 @@
             <div id="invigilator-view" style="display: none;">
                 <div id="invig-duty-banner" class="student-hero" style="padding: 1.5rem; display:none; flex-direction:column; align-items:stretch;">
                     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:0.5rem;">
-                        <p style="font-size: 0.85rem; font-weight: 700; text-transform: uppercase; margin: 0; opacity: 0.9;">My Assigned Duties</p>
+                        <p style="font-size: 0.85rem; font-weight: 700; text-transform: uppercase; margin: 0; opacity: 0.9; color:#ffffff;">My Assigned Duties</p>
                         <a href="/api/export-duty-order" target="_blank" class="btn btn-secondary btn-sm" style="font-weight:700;">📥 Download Duty Order PDF</a>
                     </div>
                     <div id="duty-list"></div>
                 </div>
 
-                <div class="card">
-                    <div class="section-header">
-                        <h3 style="margin:0;">📢 Announcements &amp; Circulars</h3>
-                        <button class="btn btn-secondary btn-sm" onclick="loadPortalNotices('invig-notices-container')">Refresh</button>
+                <div id="invig-top-grid" class="invig-top-grid">
+                    <div id="invig-notices-card" class="card">
+                        <div class="section-header">
+                            <h3 style="margin:0;">📢 Announcements &amp; Circulars</h3>
+                            <button class="btn btn-secondary btn-sm" onclick="loadPortalNotices('invig-notices-container')">Refresh</button>
+                        </div>
+                        <div id="invig-notices-container">
+                            <p class="text-muted">Loading notices...</p>
+                        </div>
                     </div>
-                    <div id="invig-notices-container">
-                        <p class="text-muted">Loading notices...</p>
-                    </div>
-                </div>
 
-                <div id="invig-swaps-card" class="card">
-                    <div class="section-header">
-                        <h3 style="margin:0;">🔄 My Duty Swap Requests</h3>
-                        <button class="btn btn-secondary btn-sm" onclick="loadInvigSwaps()">Refresh</button>
-                    </div>
-                    <div id="invig-swaps-container">
-                        <p class="text-muted">No duty swap requests submitted yet.</p>
+                    <div id="invig-swaps-card" class="card">
+                        <div class="section-header">
+                            <h3 style="margin:0;">🔄 My Duty Swap Requests</h3>
+                            <button class="btn btn-secondary btn-sm" onclick="loadInvigSwaps()">Refresh</button>
+                        </div>
+                        <div id="invig-swaps-container">
+                            <p class="text-muted">No duty swap requests submitted yet.</p>
+                        </div>
                     </div>
                 </div>
 
@@ -245,10 +291,10 @@
                             </div>
                         </div>
                         <div class="toolbar">
-                            <select id="invig-exam-filter" class="form-control" style="width: 200px;" onchange="refreshInvigView()">
+                            <select id="invig-exam-filter" class="form-control toolbar-select" onchange="refreshInvigView()">
                                 <option value="">All Exams</option>
                             </select>
-                            <select id="filter-dept" class="form-control" style="width: 150px;" onchange="loadInvigSeating()">
+                            <select id="filter-dept" class="form-control toolbar-select" onchange="loadInvigSeating(1)">
                                 <option value="">All Depts</option>
                                 <option value="CSE">CSE</option>
                                 <option value="CSM">CSM</option>
@@ -262,30 +308,33 @@
                                 <option value="BIOTECH">BioTech</option>
                                 <option value="AERO">Aero</option>
                             </select>
-                            <input type="text" id="search-student" class="form-control" style="width: 180px;" placeholder="Search Name / Roll..." onkeyup="filterSeatingTable()">
+                            <input type="text" id="search-student" class="form-control toolbar-input" placeholder="Search Name / Roll..." oninput="debouncedLoad('invig', () => loadInvigSeating(1))">
                             <button onclick="downloadInvigExport('pdf')" class="btn btn-secondary btn-sm">PDF</button>
                             <button onclick="downloadInvigExport('csv')" class="btn btn-secondary btn-sm">CSV</button>
                         </div>
                     </div>
-                    <div id="invig-table-wrap" class="table-container">
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>Photo</th>
-                                    <th>Seat No</th>
-                                    <th>Student Name</th>
-                                    <th>Roll No</th>
-                                    <th>Branch</th>
-                                    <th>Hall</th>
-                                    <th>Exam</th>
-                                    <th>Status</th>
-                                    <th>Action</th>
-                                </tr>
-                            </thead>
-                            <tbody id="invig-table-body">
-                                <tr><td colspan="9" class="text-center">Loading...</td></tr>
-                            </tbody>
-                        </table>
+                    <div id="invig-table-wrap">
+                        <div class="table-container">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Photo</th>
+                                        <th>Seat No</th>
+                                        <th>Student Name</th>
+                                        <th>Roll No</th>
+                                        <th>Branch</th>
+                                        <th>Hall</th>
+                                        <th>Exam</th>
+                                        <th>Status</th>
+                                        <th>Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="invig-table-body">
+                                    <tr><td colspan="9" class="text-center">Loading...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div id="invig-pagination"></div>
                     </div>
                     <div id="invig-seat-map-wrap" style="display:none;">
                         <p class="text-muted">Select an exam above to inspect the visual hall seat map. Click any occupied seat to mark attendance.</p>
@@ -341,12 +390,19 @@
                 <div class="section-header">
                     <h3 style="margin:0;">Consolidated Attendance Data</h3>
                     <div class="toolbar">
-                        <select id="report-exam-select" class="form-control" style="width: 220px;" onchange="loadAttendanceReport()">
+                        <select id="report-exam-select" class="form-control toolbar-select" onchange="loadAttendanceReport(1)">
                             <option value="">All Exams</option>
                         </select>
-                        <select id="report-dept-select" class="form-control" style="width: 150px;" onchange="loadAttendanceReport()">
+                        <select id="report-dept-select" class="form-control toolbar-select" onchange="loadAttendanceReport(1)">
                             <option value="">All Depts</option>
                         </select>
+                        <select id="report-status-select" class="form-control toolbar-select" onchange="loadAttendanceReport(1)">
+                            <option value="">All Status</option>
+                            <option value="Present">Present</option>
+                            <option value="Absent">Absent</option>
+                            <option value="Not Marked">Not Marked</option>
+                        </select>
+                        <input type="text" id="report-search" class="form-control toolbar-input" placeholder="Search Roll / Name..." oninput="debouncedLoad('reports', () => loadAttendanceReport(1))">
                         <button onclick="loadAttendanceReport()" class="btn btn-primary btn-sm">Refresh</button>
                         <button onclick="exportReport('pdf')" class="btn btn-secondary btn-sm">Export PDF</button>
                         <button onclick="exportReport('csv')" class="btn btn-secondary btn-sm">Export CSV</button>
@@ -369,6 +425,7 @@
                         </tbody>
                     </table>
                 </div>
+                <div id="reports-pagination"></div>
             </div>
         </div>
 
@@ -404,13 +461,20 @@
                     </div>
                 </form>
             </div>
-            <div class="table-container">
-                <table>
-                    <thead>
-                        <tr><th>Date</th><th>Code</th><th>Subject</th><th>Time</th><th>Eligibility</th><th>Seated</th><th>Actions</th></tr>
-                    </thead>
-                    <tbody id="exams-table-body"></tbody>
-                </table>
+            <div class="card">
+                <div class="table-toolbar-header">
+                    <h3 style="margin:0;">Scheduled Exams</h3>
+                    <input type="text" id="exams-search" class="form-control toolbar-input" placeholder="Search Code / Subject / Date..." oninput="debouncedLoad('exams', () => loadExamsPage(1))">
+                </div>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr><th>Date</th><th>Code</th><th>Subject</th><th>Time</th><th>Eligibility</th><th>Seated</th><th>Actions</th></tr>
+                        </thead>
+                        <tbody id="exams-table-body"></tbody>
+                    </table>
+                </div>
+                <div id="exams-pagination"></div>
             </div>
         </div>
 
@@ -474,17 +538,23 @@
                     <div class="toolbar">
                         <button type="submit" id="student-submit-btn" class="btn btn-primary">Add Student</button>
                         <button type="button" id="student-cancel-btn" class="btn btn-secondary" style="display:none;" onclick="resetEditForm('student')">Cancel</button>
-                        <input type="text" id="search-manage-students" class="form-control" style="width: 240px; margin-left: auto;" placeholder="Search Name / Roll / Dept..." onkeyup="filterManageTable('students')">
                     </div>
                 </form>
             </div>
-            <div class="table-container">
-                <table>
-                    <thead>
-                        <tr><th>Roll No</th><th>Name</th><th>Dept / Sec</th><th>Email</th><th>Media</th><th>Actions</th></tr>
-                    </thead>
-                    <tbody id="students-table-body"></tbody>
-                </table>
+            <div class="card">
+                <div class="table-toolbar-header">
+                    <h3 style="margin:0;">Registered Students</h3>
+                    <input type="text" id="search-manage-students" class="form-control toolbar-input" placeholder="Search Name / Roll / Dept..." oninput="debouncedLoad('students', () => loadStudentsPage(1))">
+                </div>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr><th>Roll No</th><th>Name</th><th>Dept / Sec</th><th>Email</th><th>Media</th><th>Actions</th></tr>
+                        </thead>
+                        <tbody id="students-table-body"></tbody>
+                    </table>
+                </div>
+                <div id="students-pagination"></div>
             </div>
         </div>
 
@@ -509,17 +579,23 @@
                     <div class="toolbar">
                         <button type="submit" id="invig-submit-btn" class="btn btn-primary">Add Invigilator</button>
                         <button type="button" id="invig-cancel-btn" class="btn btn-secondary" style="display:none;" onclick="resetEditForm('invig')">Cancel</button>
-                        <input type="text" id="search-manage-invigilators" class="form-control" style="width: 240px; margin-left: auto;" placeholder="Search Name / Username..." onkeyup="filterManageTable('invigilators')">
                     </div>
                 </form>
             </div>
-            <div class="table-container">
-                <table>
-                    <thead>
-                        <tr><th>Username</th><th>Name</th><th>Contact</th><th>Email</th><th>Dept</th><th>Actions</th></tr>
-                    </thead>
-                    <tbody id="invig-list-body"></tbody>
-                </table>
+            <div class="card">
+                <div class="table-toolbar-header">
+                    <h3 style="margin:0;">Invigilators Directory</h3>
+                    <input type="text" id="search-manage-invigilators" class="form-control toolbar-input" placeholder="Search Name / Username..." oninput="debouncedLoad('invigs', () => loadInvigilatorsPage(1))">
+                </div>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr><th>Username</th><th>Name</th><th>Contact</th><th>Email</th><th>Dept</th><th>Actions</th></tr>
+                        </thead>
+                        <tbody id="invig-list-body"></tbody>
+                    </table>
+                </div>
+                <div id="invigilators-pagination"></div>
             </div>
         </div>
 
@@ -626,13 +702,20 @@
                     <button type="submit" class="btn btn-primary">Publish Result</button>
                 </form>
             </div>
-            <div class="table-container">
-                <table>
-                    <thead>
-                        <tr><th>Roll No</th><th>Student</th><th>Exam</th><th>Date</th><th>Marks</th><th>Grade</th><th>Remarks</th><th>Action</th></tr>
-                    </thead>
-                    <tbody id="admin-results-body"></tbody>
-                </table>
+            <div class="card">
+                <div class="section-header" style="margin-bottom:0.75rem;">
+                    <h3 style="margin:0;">Published Results</h3>
+                    <input type="text" id="results-search" class="form-control toolbar-input" placeholder="Search Roll / Student / Subject..." oninput="debouncedLoad('results', () => loadResultsPage(1))">
+                </div>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr><th>Roll No</th><th>Student</th><th>Exam</th><th>Date</th><th>Marks</th><th>Grade</th><th>Remarks</th><th>Action</th></tr>
+                        </thead>
+                        <tbody id="admin-results-body"></tbody>
+                    </table>
+                </div>
+                <div id="results-pagination"></div>
             </div>
         </div>
 
@@ -640,11 +723,20 @@
         <div id="section-help-desk-admin" class="section-container">
             <div class="section-header">
                 <h2>Help Desk / Inbox</h2>
-                <button onclick="navigate('dashboard')" class="btn btn-secondary">← Back</button>
+                <div class="toolbar">
+                    <select id="queries-status-filter" class="form-control toolbar-select" onchange="loadAdminQueries(1)">
+                        <option value="">All Status</option>
+                        <option value="Pending">Pending</option>
+                        <option value="Resolved">Resolved</option>
+                    </select>
+                    <input type="text" id="queries-search" class="form-control toolbar-input" placeholder="Search queries..." oninput="debouncedLoad('queries', () => loadAdminQueries(1))">
+                    <button onclick="navigate('dashboard')" class="btn btn-secondary">← Back</button>
+                </div>
             </div>
             <div id="admin-queries-list">
                 <p class="text-center text-muted">No active queries.</p>
             </div>
+            <div id="queries-pagination"></div>
         </div>
 
         <!-- MANAGE NOTICES (Admin) -->
@@ -690,9 +782,19 @@
                     </div>
                 </form>
             </div>
+            <div class="toolbar mb-3">
+                <select id="notices-priority-filter" class="form-control toolbar-select" onchange="loadAdminNotices(1)">
+                    <option value="">All Priorities</option>
+                    <option value="Urgent">Urgent</option>
+                    <option value="Important">Important</option>
+                    <option value="Normal">Normal</option>
+                </select>
+                <input type="text" id="notices-search" class="form-control toolbar-input" placeholder="Search notices..." oninput="debouncedLoad('notices', () => loadAdminNotices(1))">
+            </div>
             <div id="admin-notices-list">
                 <p class="text-center text-muted">No notices posted yet.</p>
             </div>
+            <div id="notices-pagination"></div>
         </div>
 
         <!-- DUTY SWAPS (Admin) -->
@@ -732,6 +834,212 @@
                 <div class="chart-card">
                     <h4 style="margin-bottom:0.75rem;">🧬 Students by Department</h4>
                     <div class="chart-canvas-wrap"><canvas id="chart-departments"></canvas></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- AUDIT LOGS (Admin Read-Only) -->
+        <div id="section-audit-logs" class="section-container">
+            <div class="section-header">
+                <h2>Security &amp; Activity Audit Logs</h2>
+                <button onclick="navigate('dashboard')" class="btn btn-secondary">← Back</button>
+            </div>
+            <div class="card">
+                <div class="section-header">
+                    <h3 style="margin:0;">Immutable System Trail</h3>
+                    <div class="toolbar">
+                        <select id="audit-role-filter" class="form-control toolbar-select" onchange="loadAuditLogs(1)">
+                            <option value="">All Roles</option>
+                            <option value="admin">Admin</option>
+                            <option value="invigilator">Invigilator</option>
+                            <option value="student">Student</option>
+                            <option value="anonymous">Anonymous</option>
+                        </select>
+                        <select id="audit-action-filter" class="form-control toolbar-select" onchange="loadAuditLogs(1)">
+                            <option value="">All Actions</option>
+                        </select>
+                        <input type="text" id="audit-search" class="form-control toolbar-input" placeholder="Search user / action / details..." oninput="debouncedLoad('audit', () => loadAuditLogs(1))">
+                        <button onclick="loadAuditLogs()" class="btn btn-primary btn-sm">Refresh</button>
+                    </div>
+                </div>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr><th>Timestamp</th><th>User</th><th>Role</th><th>Action</th><th>Description</th><th>IP</th></tr>
+                        </thead>
+                        <tbody id="audit-logs-body">
+                            <tr><td colspan="6" class="text-center text-muted">Loading audit logs...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div id="audit-pagination"></div>
+            </div>
+        </div>
+
+        <!-- USER SETTINGS & INDEPENDENT PREFERENCES (All Roles) -->
+        <div id="section-preferences" class="section-container">
+            <div class="section-header">
+                <h2>⚙️ Preferences &amp; Account Settings</h2>
+                <button onclick="navigate('dashboard')" class="btn btn-secondary">← Back</button>
+            </div>
+            <p class="text-muted" style="margin-bottom: 1rem;">Customize appearance, layout density, workflow defaults, and your personal profile. Settings are saved independently to your account.</p>
+
+            <div class="settings-grid">
+                <!-- Card 1: Appearance & Accessibility -->
+                <div class="card">
+                    <h3 style="margin-bottom: 0.35rem;">Appearance &amp; Accessibility</h3>
+                    <p class="text-muted" style="font-size: 0.84rem; margin-bottom: 1rem;">Changes preview live across the dashboard.</p>
+
+                    <div class="form-group">
+                        <label class="form-label">Theme Mode</label>
+                        <div class="theme-pill-group" id="pref-theme-group">
+                            <button type="button" class="theme-pill" data-pref-theme="light" onclick="previewPreference('theme_mode', 'light')">☀️ Light</button>
+                            <button type="button" class="theme-pill" data-pref-theme="dark" onclick="previewPreference('theme_mode', 'dark')">🌙 Dark</button>
+                            <button type="button" class="theme-pill" data-pref-theme="system" onclick="previewPreference('theme_mode', 'system')">💻 System</button>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">Accent Color Palette</label>
+                        <div class="accent-swatch-grid" id="pref-accent-group">
+                            <button type="button" class="accent-swatch" data-pref-accent="navy" onclick="previewPreference('accent_color', 'navy')"><span class="accent-dot" style="background:#1e3a8a;"></span>Navy</button>
+                            <button type="button" class="accent-swatch" data-pref-accent="indigo" onclick="previewPreference('accent_color', 'indigo')"><span class="accent-dot" style="background:#4338ca;"></span>Indigo</button>
+                            <button type="button" class="accent-swatch" data-pref-accent="emerald" onclick="previewPreference('accent_color', 'emerald')"><span class="accent-dot" style="background:#047857;"></span>Emerald</button>
+                            <button type="button" class="accent-swatch" data-pref-accent="teal" onclick="previewPreference('accent_color', 'teal')"><span class="accent-dot" style="background:#0e7490;"></span>Teal</button>
+                            <button type="button" class="accent-swatch" data-pref-accent="crimson" onclick="previewPreference('accent_color', 'crimson')"><span class="accent-dot" style="background:#be123c;"></span>Crimson</button>
+                            <button type="button" class="accent-swatch" data-pref-accent="amber" onclick="previewPreference('accent_color', 'amber')"><span class="accent-dot" style="background:#b45309;"></span>Amber</button>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">Interface Density</label>
+                        <div class="theme-pill-group" id="pref-density-group">
+                            <button type="button" class="theme-pill" data-pref-density="comfortable" onclick="previewPreference('ui_density', 'comfortable')">Comfortable</button>
+                            <button type="button" class="theme-pill" data-pref-density="compact" onclick="previewPreference('ui_density', 'compact')">Compact</button>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">Text Size</label>
+                        <div class="theme-pill-group" id="pref-font-group">
+                            <button type="button" class="theme-pill" data-pref-font="small" onclick="previewPreference('font_scale', 'small')">Small</button>
+                            <button type="button" class="theme-pill" data-pref-font="medium" onclick="previewPreference('font_scale', 'medium')">Standard</button>
+                            <button type="button" class="theme-pill" data-pref-font="large" onclick="previewPreference('font_scale', 'large')">Large</button>
+                        </div>
+                    </div>
+
+                    <div class="switch-row">
+                        <div>
+                            <div class="switch-label-title">Reduce Motion</div>
+                            <div class="switch-label-desc">Minimize UI animations and transitions</div>
+                        </div>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="pref-reduced-motion" onchange="previewPreference('reduced_motion', this.checked)">
+                            <span class="toggle-slider"></span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Card 2: Portal & Workflow Preferences -->
+                <div class="card">
+                    <h3 style="margin-bottom: 0.35rem;">Portal &amp; Workflow Defaults</h3>
+                    <p class="text-muted" style="font-size: 0.84rem; margin-bottom: 1rem;">Tailor how tables, landing pages, and notifications behave for you.</p>
+
+                    <div class="form-group">
+                        <label class="form-label" for="pref-default-page-size">Default Table Rows Per Page</label>
+                        <select id="pref-default-page-size" class="form-control" onchange="previewPreference('default_page_size', Number(this.value))">
+                            <option value="10">10 rows per page</option>
+                            <option value="20">20 rows per page</option>
+                            <option value="50">50 rows per page</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label" for="pref-default-section">Default Landing Page After Login</label>
+                        <select id="pref-default-section" class="form-control" onchange="previewPreference('default_section', this.value)">
+                            <option value="dashboard">Dashboard Home</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group" id="pref-invig-view-wrap" style="display: none;">
+                        <label class="form-label" for="pref-invig-view">Invigilator Default Workspace Tab</label>
+                        <select id="pref-invig-view" class="form-control" onchange="previewPreference('invig_default_view', this.value)">
+                            <option value="table">Attendance Table</option>
+                            <option value="grid">Visual Seat Map</option>
+                            <option value="qr">QR Scanner</option>
+                        </select>
+                    </div>
+
+                    <div class="switch-row" id="pref-qr-auto-present-wrap" style="display: none;">
+                        <div>
+                            <div class="switch-label-title">QR Scanner Auto-Present</div>
+                            <div class="switch-label-desc">Automatically mark scanned students Present by default</div>
+                        </div>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="pref-qr-auto-present" onchange="previewPreference('qr_auto_present', this.checked)">
+                            <span class="toggle-slider"></span>
+                        </label>
+                    </div>
+
+                    <div class="switch-row" id="pref-show-notices-wrap" style="display: none;">
+                        <div>
+                            <div class="switch-label-title">Show Notice Board on Home</div>
+                            <div class="switch-label-desc">Display announcements banner when opening your portal</div>
+                        </div>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="pref-show-notices" onchange="previewPreference('show_dashboard_notices', this.checked)">
+                            <span class="toggle-slider"></span>
+                        </label>
+                    </div>
+
+                    <div class="switch-row">
+                        <div>
+                            <div class="switch-label-title">Email Alerts &amp; Exam Circulars</div>
+                            <div class="switch-label-desc">Receive email reminders and notice broadcasts</div>
+                        </div>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="pref-email-notifications" onchange="previewPreference('email_notifications', this.checked)">
+                            <span class="toggle-slider"></span>
+                        </label>
+                    </div>
+
+                    <div class="toolbar mt-4" style="justify-content: flex-end;">
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="discardPreferencePreview()">Discard</button>
+                        <button type="button" class="btn btn-danger btn-sm" onclick="handleResetPreferences()">Reset Defaults</button>
+                        <button type="button" class="btn btn-primary btn-sm" onclick="savePreferencesForm()">Save Preferences</button>
+                    </div>
+                </div>
+
+                <!-- Card 3: Account Profile & Security -->
+                <div class="card">
+                    <h3 style="margin-bottom: 0.35rem;">My Profile &amp; Security</h3>
+                    <div id="pref-account-badge" class="badge-neutral" style="display: inline-block; margin-bottom: 1rem;">Loading account...</div>
+
+                    <form id="profile-settings-form">
+                        <div class="form-group">
+                            <label class="form-label" for="profile-name">Display Name *</label>
+                            <input type="text" id="profile-name" name="name" class="form-control" required>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="profile-email">Email Address</label>
+                            <input type="email" id="profile-email" name="email" class="form-control" placeholder="name@institution.edu">
+                        </div>
+                        <div class="form-group" id="profile-contact-wrap" style="display: none;">
+                            <label class="form-label" for="profile-contact">Contact Phone</label>
+                            <input type="text" id="profile-contact" name="contact" class="form-control" placeholder="Phone number">
+                        </div>
+                        <div class="toolbar" style="justify-content: flex-end;">
+                            <button type="submit" class="btn btn-primary btn-sm">Update Profile</button>
+                        </div>
+                    </form>
+
+                    <div style="border-top: 1px solid var(--border-color); margin-top: 1.25rem; padding-top: 1rem; display:flex; justify-content:space-between; align-items:center; gap:0.75rem; flex-wrap:wrap;">
+                        <div>
+                            <div class="switch-label-title">Password &amp; Recovery</div>
+                            <div class="switch-label-desc">Change your login password anytime</div>
+                        </div>
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="openModal('password-modal')">Change Password</button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -848,21 +1156,45 @@
 
     <script>
         let currentSession = null;
-        window.cachedData = { exams: [], halls: [], students: [], invigilators: [], queries: [], notices: [], assignments: [], swaps: [] };
+        window.cachedData = { exams: [], halls: [], students: [], invigilators: [], queries: [], notices: [], assignments: [], swaps: [], auditLogs: [] };
+        const pageState = {
+            exams: { page: 1, limit: 10 },
+            students: { page: 1, limit: 10 },
+            invigs: { page: 1, limit: 10 },
+            results: { page: 1, limit: 10 },
+            queries: { page: 1, limit: 10 },
+            notices: { page: 1, limit: 10 },
+            invig: { page: 1, limit: 20 },
+            reports: { page: 1, limit: 20 },
+            audit: { page: 1, limit: 20 }
+        };
+        const debounceTimers = {};
+        function debouncedLoad(key, fn, delay = 250) {
+            clearTimeout(debounceTimers[key]);
+            debounceTimers[key] = setTimeout(fn, delay);
+        }
 
         function openModal(id) { document.getElementById(id).style.display = 'block'; }
         function closeModal(id) { document.getElementById(id).style.display = 'none'; }
 
         function navigate(sectionId, updateHash = true) {
-            const adminOnly = ['manage-exams', 'manage-halls', 'manage-students', 'manage-invigilators', 'generate-seating', 'reports', 'manage-results', 'help-desk-admin', 'manage-notices', 'duty-swaps', 'analytics'];
+            const adminOnly = ['manage-exams', 'manage-halls', 'manage-students', 'manage-invigilators', 'generate-seating', 'reports', 'manage-results', 'help-desk-admin', 'manage-notices', 'duty-swaps', 'analytics', 'audit-logs'];
             if (adminOnly.includes(sectionId) && currentSession && currentSession.role !== 'admin') {
                 sectionId = 'dashboard';
+            }
+
+            if (sectionId !== 'dashboard' && typeof stopQrCamera === 'function') {
+                stopQrCamera();
             }
 
             document.querySelectorAll('.section-container').forEach(el => el.classList.remove('active-section'));
             const section = document.getElementById(`section-${sectionId}`) || document.getElementById('section-dashboard');
             section.classList.add('active-section');
             if (updateHash) window.location.hash = sectionId;
+
+            document.querySelectorAll('#admin-quick-nav [data-nav]').forEach(btn => {
+                btn.classList.toggle('active', btn.getAttribute('data-nav') === sectionId);
+            });
 
             if (sectionId === 'dashboard' && currentSession && currentSession.role === 'admin') {
                 loadAdminStats();
@@ -880,11 +1212,17 @@
             currentSession = await checkAuth();
             if (!currentSession) return;
 
+            const prefs = await loadUserPreferences(currentSession);
+            savedPreferencesSnapshot = { ...prefs };
+            draftPreferences = { ...prefs };
+            applyRuntimePortalPreferences(prefs);
+
             const role = currentSession.role;
             document.getElementById('role-welcome-msg').textContent = `Dashboard (${role.charAt(0).toUpperCase() + role.slice(1)})`;
 
             if (role === 'admin') {
                 document.getElementById('admin-overview').style.display = 'block';
+                document.getElementById('admin-quick-nav').style.display = 'flex';
                 loadAdminStats();
             } else if (role === 'student') {
                 document.getElementById('student-view').style.display = 'block';
@@ -907,12 +1245,17 @@
                 loadPortalNotices('invig-notices-container');
                 loadInvigAssignments();
                 loadInvigSwaps();
+                if (prefs.invig_default_view && prefs.invig_default_view !== 'table') {
+                    setInvigView(prefs.invig_default_view);
+                }
                 loadInvigSeating();
             }
 
             const initialSection = window.location.hash.replace('#', '');
             if (initialSection && initialSection !== 'dashboard') {
                 navigate(initialSection, false);
+            } else if (!initialSection && prefs.default_section && prefs.default_section !== 'dashboard') {
+                navigate(prefs.default_section, false);
             }
         });
 
@@ -929,17 +1272,25 @@
             document.getElementById('stat-notices').textContent = stats.active_notices ?? 0;
         }
 
-        function renderSummaryCards(containerId, data) {
-            const total = data.length;
-            const present = data.filter(r => r.attendance === 'Present').length;
-            const absent = data.filter(r => r.attendance === 'Absent').length;
-            const pending = total - (present + absent);
+        function renderSummaryCards(containerId, dataOrSummary) {
+            let total = 0, present = 0, absent = 0, pending = 0;
+            if (Array.isArray(dataOrSummary)) {
+                total = dataOrSummary.length;
+                present = dataOrSummary.filter(r => r.attendance === 'Present').length;
+                absent = dataOrSummary.filter(r => r.attendance === 'Absent').length;
+                pending = total - (present + absent);
+            } else if (dataOrSummary) {
+                total = Number(dataOrSummary.total || 0);
+                present = Number(dataOrSummary.present || 0);
+                absent = Number(dataOrSummary.absent || 0);
+                pending = Number(dataOrSummary.pending ?? Math.max(0, total - present - absent));
+            }
             document.getElementById(containerId).innerHTML = `
                 <div class="stats-grid">
                     <div class="stat-card stat-info"><div class="stat-label">Total</div><div class="stat-value">${total}</div></div>
                     <div class="stat-card stat-success"><div class="stat-label">Present</div><div class="stat-value" style="color:#059669;">${present}</div></div>
                     <div class="stat-card stat-danger"><div class="stat-label">Absent</div><div class="stat-value" style="color:#dc2626;">${absent}</div></div>
-                    <div class="stat-card"><div class="stat-label">Pending</div><div class="stat-value" style="color:#64748b;">${pending}</div></div>
+                    <div class="stat-card"><div class="stat-label">Pending</div><div class="stat-value" style="color:var(--text-muted);">${pending}</div></div>
                 </div>
             `;
         }
@@ -954,25 +1305,147 @@
                 : '<span class="badge-neutral">ALL</span>';
         }
 
+        async function loadExamsPage(page = pageState.exams.page, limit = pageState.exams.limit) {
+            pageState.exams = { page, limit };
+            const search = (document.getElementById('exams-search')?.value || '').trim();
+            const params = new URLSearchParams({ page, limit });
+            if (search) params.set('search', search);
+            const res = await apiCall(`/api/exams?${params.toString()}`);
+            if (res.error) return showToast(res.error, 'error');
+            const exams = Array.isArray(res) ? res : (res.data || []);
+            window.cachedData.exams = exams;
+            document.getElementById('exams-table-body').innerHTML = exams.length ? exams.map(e => `
+                <tr>
+                    <td>${escapeHtml(e.exam_date)}</td>
+                    <td>${escapeHtml(e.subject_code || '-')}</td>
+                    <td>${escapeHtml(e.subject_name)}</td>
+                    <td>${escapeHtml(e.start_time)} – ${escapeHtml(e.end_time)}</td>
+                    <td>${formatEligibility(e)}</td>
+                    <td>${e.seated_count ? `<span class="badge-success">${e.seated_count} seated</span>` : '<span class="badge-neutral">Not set</span>'}</td>
+                    <td class="table-actions">
+                        <button class="btn btn-secondary btn-sm" onclick="editExam(${e.id})">Edit</button>
+                        <button class="btn btn-danger btn-sm" onclick="deleteItem('exams', ${e.id}, 'manage-exams')">Delete</button>
+                    </td>
+                </tr>
+            `).join('') : '<tr><td colspan="7" class="text-center text-muted">No exams scheduled yet.</td></tr>';
+            renderPagination('exams-pagination', res.pagination, loadExamsPage);
+        }
+
+        async function loadStudentsPage(page = pageState.students.page, limit = pageState.students.limit) {
+            pageState.students = { page, limit };
+            const search = (document.getElementById('search-manage-students')?.value || '').trim();
+            const params = new URLSearchParams({ page, limit });
+            if (search) params.set('search', search);
+            const res = await apiCall(`/api/students?${params.toString()}`);
+            if (res.error) return showToast(res.error, 'error');
+            const students = Array.isArray(res) ? res : (res.data || []);
+            window.cachedData.students = students;
+            document.getElementById('students-table-body').innerHTML = students.length ? students.map(s => `
+                <tr>
+                    <td>${escapeHtml(s.roll_no)}</td>
+                    <td>${escapeHtml(s.name)}</td>
+                    <td>${escapeHtml(s.department)} / ${escapeHtml(s.section || 'A')}</td>
+                    <td>${escapeHtml(s.email || '-')}</td>
+                    <td>${s.photo_path ? '<span class="badge-success">Photo OK</span>' : '<span class="badge-danger">Missing</span>'}</td>
+                    <td class="table-actions">
+                        <button class="btn btn-secondary btn-sm" onclick="editStudent(${s.id})">Edit</button>
+                        <button class="btn btn-danger btn-sm" onclick="deleteItem('students', ${s.id}, 'manage-students')">Delete</button>
+                    </td>
+                </tr>
+            `).join('') : '<tr><td colspan="6" class="text-center text-muted">No students found.</td></tr>';
+            renderPagination('students-pagination', res.pagination, loadStudentsPage);
+        }
+
+        async function loadInvigilatorsPage(page = pageState.invigs.page, limit = pageState.invigs.limit) {
+            pageState.invigs = { page, limit };
+            const search = (document.getElementById('search-manage-invigilators')?.value || '').trim();
+            const params = new URLSearchParams({ page, limit });
+            if (search) params.set('search', search);
+            const res = await apiCall(`/api/invigilators?${params.toString()}`);
+            if (res.error) return showToast(res.error, 'error');
+            const invigs = Array.isArray(res) ? res : (res.data || []);
+            window.cachedData.invigilators = invigs;
+            document.getElementById('invig-list-body').innerHTML = invigs.length ? invigs.map(u => `
+                <tr>
+                    <td>${escapeHtml(u.username)}</td>
+                    <td>${escapeHtml(u.name || '-')}</td>
+                    <td>${escapeHtml(u.contact || u.phone || '-')}</td>
+                    <td>${escapeHtml(u.email || '-')}</td>
+                    <td>${escapeHtml(u.department || '-')}</td>
+                    <td class="table-actions">
+                        <button class="btn btn-secondary btn-sm" onclick="editInvig(${u.id})">Edit</button>
+                        <button class="btn btn-danger btn-sm" onclick="deleteItem('invigilators', ${u.id}, 'manage-invigilators')">Delete</button>
+                    </td>
+                </tr>
+            `).join('') : '<tr><td colspan="6" class="text-center text-muted">No invigilators found.</td></tr>';
+            renderPagination('invigilators-pagination', res.pagination, loadInvigilatorsPage);
+        }
+
+        async function loadResultsPage(page = pageState.results.page, limit = pageState.results.limit) {
+            pageState.results = { page, limit };
+            const search = (document.getElementById('results-search')?.value || '').trim();
+            const params = new URLSearchParams({ page, limit });
+            if (search) params.set('search', search);
+            const res = await apiCall(`/api/results?${params.toString()}`);
+            if (res.error) return showToast(res.error, 'error');
+            const results = Array.isArray(res) ? res : (res.data || []);
+            document.getElementById('admin-results-body').innerHTML = results.length ? results.map(r => `
+                <tr>
+                    <td>${escapeHtml(r.roll_no)}</td>
+                    <td>${escapeHtml(r.student_name)}</td>
+                    <td>${escapeHtml(r.subject_name)}</td>
+                    <td>${escapeHtml(r.exam_date)}</td>
+                    <td>${escapeHtml(r.marks)}</td>
+                    <td>${escapeHtml(r.grade || '-')}</td>
+                    <td>${escapeHtml(r.remarks || '-')}</td>
+                    <td><button class="btn btn-danger btn-sm" onclick="deleteItem('results', ${r.id}, 'manage-results')">Delete</button></td>
+                </tr>
+            `).join('') : '<tr><td colspan="8" class="text-center text-muted">No results published yet.</td></tr>';
+            renderPagination('results-pagination', res.pagination, loadResultsPage);
+        }
+
+        async function loadAuditLogs(page = pageState.audit.page, limit = pageState.audit.limit) {
+            pageState.audit = { page, limit };
+            const role = document.getElementById('audit-role-filter')?.value || '';
+            const action = document.getElementById('audit-action-filter')?.value || '';
+            const search = (document.getElementById('audit-search')?.value || '').trim();
+            const params = new URLSearchParams({ page, limit });
+            if (role) params.set('role', role);
+            if (action) params.set('action', action);
+            if (search) params.set('search', search);
+
+            const res = await apiCall(`/api/audit-logs?${params.toString()}`);
+            if (res.error) return showToast(res.error, 'error');
+
+            const actionSelect = document.getElementById('audit-action-filter');
+            if (actionSelect && Array.isArray(res.actions)) {
+                const prev = actionSelect.value;
+                actionSelect.innerHTML = '<option value="">All Actions</option>' +
+                    res.actions.map(a => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join('');
+                actionSelect.value = prev;
+            }
+
+            const rows = res.data || [];
+            window.cachedData.auditLogs = rows;
+            document.getElementById('audit-logs-body').innerHTML = rows.length ? rows.map(log => {
+                const roleBadge = log.role === 'admin' ? 'badge-info' : log.role === 'invigilator' ? 'badge-warning' : log.role === 'student' ? 'badge-success' : 'badge-neutral';
+                return `
+                    <tr>
+                        <td style="white-space:nowrap;font-size:0.82rem;">${escapeHtml((log.created_at || '').slice(0, 19).replace('T', ' '))}</td>
+                        <td><strong>${escapeHtml(log.user_identifier || (log.user_id ? `#${log.user_id}` : '-'))}</strong></td>
+                        <td><span class="${roleBadge}">${escapeHtml(log.role || 'anonymous')}</span></td>
+                        <td><span class="badge-neutral">${escapeHtml(log.action)}</span></td>
+                        <td>${escapeHtml(log.description || '-')}</td>
+                        <td style="font-size:0.8rem;" class="text-muted">${escapeHtml(log.ip_address || '-')}</td>
+                    </tr>
+                `;
+            }).join('') : '<tr><td colspan="6" class="text-center text-muted">No audit logs match your filters.</td></tr>';
+            renderPagination('audit-pagination', res.pagination, loadAuditLogs);
+        }
+
         async function loadSectionData(section) {
             if (section === 'manage-exams') {
-                const exams = await apiCall('/api/exams');
-                if (exams.error) return showToast(exams.error, 'error');
-                window.cachedData.exams = exams;
-                document.getElementById('exams-table-body').innerHTML = exams.length ? exams.map(e => `
-                    <tr>
-                        <td>${escapeHtml(e.exam_date)}</td>
-                        <td>${escapeHtml(e.subject_code || '-')}</td>
-                        <td>${escapeHtml(e.subject_name)}</td>
-                        <td>${escapeHtml(e.start_time)} – ${escapeHtml(e.end_time)}</td>
-                        <td>${formatEligibility(e)}</td>
-                        <td>${e.seated_count ? `<span class="badge-success">${e.seated_count} seated</span>` : '<span class="badge-neutral">Not set</span>'}</td>
-                        <td class="table-actions">
-                            <button class="btn btn-secondary btn-sm" onclick="editExam(${e.id})">Edit</button>
-                            <button class="btn btn-danger btn-sm" onclick="deleteItem('exams', ${e.id}, 'manage-exams')">Delete</button>
-                        </td>
-                    </tr>
-                `).join('') : '<tr><td colspan="7" class="text-center text-muted">No exams scheduled yet.</td></tr>';
+                await loadExamsPage();
             } else if (section === 'manage-halls') {
                 const halls = await apiCall('/api/halls');
                 if (halls.error) return showToast(halls.error, 'error');
@@ -990,39 +1463,9 @@
                     </tr>
                 `).join('') : '<tr><td colspan="5" class="text-center text-muted">No halls added yet.</td></tr>';
             } else if (section === 'manage-students') {
-                const students = await apiCall('/api/students');
-                if (students.error) return showToast(students.error, 'error');
-                window.cachedData.students = students;
-                document.getElementById('students-table-body').innerHTML = students.length ? students.map(s => `
-                    <tr>
-                        <td>${escapeHtml(s.roll_no)}</td>
-                        <td>${escapeHtml(s.name)}</td>
-                        <td>${escapeHtml(s.department)} / ${escapeHtml(s.section || 'A')}</td>
-                        <td>${escapeHtml(s.email || '-')}</td>
-                        <td>${s.photo_path ? '<span class="badge-success">Photo OK</span>' : '<span class="badge-danger">Missing</span>'}</td>
-                        <td class="table-actions">
-                            <button class="btn btn-secondary btn-sm" onclick="editStudent(${s.id})">Edit</button>
-                            <button class="btn btn-danger btn-sm" onclick="deleteItem('students', ${s.id}, 'manage-students')">Delete</button>
-                        </td>
-                    </tr>
-                `).join('') : '<tr><td colspan="6" class="text-center text-muted">No students found.</td></tr>';
+                await loadStudentsPage();
             } else if (section === 'manage-invigilators') {
-                const invigs = await apiCall('/api/invigilators');
-                if (invigs.error) return showToast(invigs.error, 'error');
-                window.cachedData.invigilators = invigs;
-                document.getElementById('invig-list-body').innerHTML = invigs.length ? invigs.map(u => `
-                    <tr>
-                        <td>${escapeHtml(u.username)}</td>
-                        <td>${escapeHtml(u.name || '-')}</td>
-                        <td>${escapeHtml(u.contact || u.phone || '-')}</td>
-                        <td>${escapeHtml(u.email || '-')}</td>
-                        <td>${escapeHtml(u.department || '-')}</td>
-                        <td class="table-actions">
-                            <button class="btn btn-secondary btn-sm" onclick="editInvig(${u.id})">Edit</button>
-                            <button class="btn btn-danger btn-sm" onclick="deleteItem('invigilators', ${u.id}, 'manage-invigilators')">Delete</button>
-                        </td>
-                    </tr>
-                `).join('') : '<tr><td colspan="6" class="text-center text-muted">No invigilators found.</td></tr>';
+                await loadInvigilatorsPage();
             } else if (section === 'generate-seating') {
                 const selectEl = document.getElementById('seating-exam-select');
                 const previousExamId = selectEl.value;
@@ -1048,35 +1491,22 @@
                 }
             } else if (section === 'reports') {
                 const exams = await apiCall('/api/exams');
-                if (!exams.error) {
+                if (!exams.error && Array.isArray(exams)) {
                     document.getElementById('report-exam-select').innerHTML = '<option value="">All Exams</option>' +
                         exams.map(e => `<option value="${e.id}">${escapeHtml(e.subject_name)} (${escapeHtml(e.exam_date)})</option>`).join('');
                 }
                 loadAttendanceReport();
             } else if (section === 'manage-results') {
-                const [students, exams, results] = await Promise.all([
-                    apiCall('/api/students'), apiCall('/api/exams'), apiCall('/api/results')
+                const [students, exams] = await Promise.all([
+                    apiCall('/api/students'), apiCall('/api/exams')
                 ]);
-                if (!students.error) {
+                if (!students.error && Array.isArray(students)) {
                     document.getElementById('result-student-select').innerHTML = students.map(s => `<option value="${s.id}">${escapeHtml(s.roll_no)} - ${escapeHtml(s.name)}</option>`).join('');
                 }
-                if (!exams.error) {
+                if (!exams.error && Array.isArray(exams)) {
                     document.getElementById('result-exam-select').innerHTML = exams.map(e => `<option value="${e.id}">${escapeHtml(e.subject_name)} (${escapeHtml(e.exam_date)})</option>`).join('');
                 }
-                if (!results.error) {
-                    document.getElementById('admin-results-body').innerHTML = results.length ? results.map(r => `
-                        <tr>
-                            <td>${escapeHtml(r.roll_no)}</td>
-                            <td>${escapeHtml(r.student_name)}</td>
-                            <td>${escapeHtml(r.subject_name)}</td>
-                            <td>${escapeHtml(r.exam_date)}</td>
-                            <td>${escapeHtml(r.marks)}</td>
-                            <td>${escapeHtml(r.grade || '-')}</td>
-                            <td>${escapeHtml(r.remarks || '-')}</td>
-                            <td><button class="btn btn-danger btn-sm" onclick="deleteItem('results', ${r.id}, 'manage-results')">Delete</button></td>
-                        </tr>
-                    `).join('') : '<tr><td colspan="8" class="text-center text-muted">No results published yet.</td></tr>';
-                }
+                await loadResultsPage();
             } else if (section === 'help-desk-admin') {
                 loadAdminQueries();
             } else if (section === 'manage-notices') {
@@ -1085,6 +1515,10 @@
                 loadAdminSwaps();
             } else if (section === 'analytics') {
                 loadAdminAnalytics();
+            } else if (section === 'audit-logs') {
+                loadAuditLogs();
+            } else if (section === 'preferences') {
+                renderPreferencesSection();
             }
         }
 
@@ -1317,10 +1751,13 @@
         async function loadStudentSeating() {
             const seating = await apiCall('/api/seating');
             const container = document.getElementById('student-seating-container');
+            const statExams = document.getElementById('st-stat-exams');
             if (seating.error) {
+                if (statExams) statExams.textContent = '0';
                 container.innerHTML = `<p class="text-muted">${escapeHtml(seating.error)}</p>`;
                 return;
             }
+            if (statExams) statExams.textContent = String(seating.length);
             if (seating.length === 0) {
                 container.innerHTML = '<div class="text-center text-muted">No seating arrangement assigned yet.</div>';
                 return;
@@ -1347,10 +1784,13 @@
         async function loadStudentResults() {
             const data = await apiCall('/api/results');
             const tbody = document.getElementById('student-results-body');
+            const statResults = document.getElementById('st-stat-results');
             if (data.error || !data.length) {
+                if (statResults) statResults.textContent = '0';
                 tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted">No results published yet.</td></tr>';
                 return;
             }
+            if (statResults) statResults.textContent = String(data.length);
             tbody.innerHTML = data.map(r => `
                 <tr>
                     <td>${escapeHtml(r.exam_date)}</td>
@@ -1365,10 +1805,13 @@
         async function loadStudentQueries() {
             const data = await apiCall('/api/queries');
             const container = document.getElementById('student-queries-container');
+            const statQueries = document.getElementById('st-stat-queries');
             if (data.error || !data.length) {
+                if (statQueries) statQueries.textContent = '0';
                 container.innerHTML = '<p class="text-center text-muted">No queries raised yet.</p>';
                 return;
             }
+            if (statQueries) statQueries.textContent = String(data.filter(q => q.status === 'Pending').length);
             container.innerHTML = data.map(q => `
                 <div class="card mt-2" style="padding: 1rem; border-left: 4px solid ${q.status === 'Pending' ? '#f59e0b' : '#10b981'};">
                     <div style="display:flex; justify-content:space-between; gap: 1rem;">
@@ -1376,7 +1819,7 @@
                         <span class="badge badge-${escapeHtml((q.status || 'pending').toLowerCase())}">${escapeHtml(q.status)}</span>
                     </div>
                     <p class="text-muted mt-2">${escapeHtml(q.message)}</p>
-                    ${q.response ? `<div style="background:#f1f5f9; padding:0.65rem; border-radius:6px; margin-top:0.5rem;"><strong>Admin Response:</strong> ${escapeHtml(q.response)}</div>` : ''}
+                    ${q.response ? `<div class="query-response-box"><strong>Admin Response:</strong> ${escapeHtml(q.response)}</div>` : ''}
                 </div>
             `).join('');
         }
@@ -1393,11 +1836,21 @@
         });
 
         // --- ADMIN HELP DESK ---
-        async function loadAdminQueries() {
-            const data = await apiCall('/api/queries');
+        async function loadAdminQueries(page = pageState.queries.page, limit = pageState.queries.limit) {
+            pageState.queries = { page, limit };
+            const status = document.getElementById('queries-status-filter')?.value || '';
+            const search = (document.getElementById('queries-search')?.value || '').trim();
+            const params = new URLSearchParams({ page, limit });
+            if (status) params.set('status', status);
+            if (search) params.set('search', search);
+
+            const res = await apiCall(`/api/queries?${params.toString()}`);
             const container = document.getElementById('admin-queries-list');
-            if (data.error || !data.length) {
-                container.innerHTML = '<p class="text-center text-muted">No student queries yet.</p>';
+            const data = Array.isArray(res) ? res : (res.data || []);
+            if (res.error || !data.length) {
+                window.cachedData.queries = [];
+                container.innerHTML = '<p class="text-center text-muted">No student queries found.</p>';
+                renderPagination('queries-pagination', res.pagination, loadAdminQueries);
                 return;
             }
             window.cachedData.queries = data;
@@ -1407,7 +1860,7 @@
                         <div>
                             <strong>${escapeHtml(q.student_name)} (${escapeHtml(q.roll_no)})</strong> — ${escapeHtml(q.subject)}
                             <div class="text-muted mt-2">${escapeHtml(q.message)}</div>
-                            ${q.response ? `<div style="background:#f1f5f9; padding:0.6rem; border-radius:6px; margin-top:0.5rem;"><strong>Response:</strong> ${escapeHtml(q.response)}</div>` : ''}
+                            ${q.response ? `<div class="query-response-box"><strong>Response:</strong> ${escapeHtml(q.response)}</div>` : ''}
                         </div>
                         <div class="table-actions">
                             ${q.status === 'Pending'
@@ -1418,6 +1871,7 @@
                     </div>
                 </div>
             `).join('');
+            renderPagination('queries-pagination', res.pagination, loadAdminQueries);
         }
 
         function showResolveModal(id) {
@@ -1686,7 +2140,7 @@
         }
 
         function refreshInvigView() {
-            loadInvigSeating();
+            loadInvigSeating(1);
             if (invigViewMode === 'grid') loadInvigSeatMap();
         }
 
@@ -1761,20 +2215,29 @@
                             <strong>${escapeHtml(n.title)}</strong>
                             <span class="${badgeClass}">${escapeHtml(n.priority)}</span>
                         </div>
-                        <div style="font-size:0.9rem;color:#334155;white-space:pre-line;">${escapeHtml(n.message)}</div>
+                        <div style="font-size:0.9rem;color:var(--text-color);white-space:pre-line;">${escapeHtml(n.message)}</div>
                         <div class="text-muted" style="font-size:0.75rem;margin-top:0.35rem;">Posted ${escapeHtml((n.created_at || '').slice(0, 16).replace('T', ' '))}</div>
                     </div>
                 `;
             }).join('');
         }
 
-        async function loadAdminNotices() {
-            const notices = await apiCall('/api/notices');
+        async function loadAdminNotices(page = pageState.notices.page, limit = pageState.notices.limit) {
+            pageState.notices = { page, limit };
+            const priority = document.getElementById('notices-priority-filter')?.value || '';
+            const search = (document.getElementById('notices-search')?.value || '').trim();
+            const params = new URLSearchParams({ page, limit });
+            if (priority) params.set('priority', priority);
+            if (search) params.set('search', search);
+
+            const res = await apiCall(`/api/notices?${params.toString()}`);
             const list = document.getElementById('admin-notices-list');
-            if (notices.error) return showToast(notices.error, 'error');
+            if (res.error) return showToast(res.error, 'error');
+            const notices = Array.isArray(res) ? res : (res.data || []);
             window.cachedData.notices = notices;
             if (!notices.length) {
-                list.innerHTML = '<p class="text-center text-muted">No notices posted yet.</p>';
+                list.innerHTML = '<p class="text-center text-muted">No notices found.</p>';
+                renderPagination('notices-pagination', res.pagination, loadAdminNotices);
                 return;
             }
             list.innerHTML = notices.map(n => {
@@ -1793,10 +2256,11 @@
                                 <button class="btn btn-danger btn-sm" onclick="deleteItem('notices', ${n.id}, 'manage-notices')">Delete</button>
                             </div>
                         </div>
-                        <div style="font-size:0.9rem;color:#334155;white-space:pre-line;">${escapeHtml(n.message)}</div>
+                        <div style="font-size:0.9rem;color:var(--text-color);white-space:pre-line;">${escapeHtml(n.message)}</div>
                     </div>
                 `;
             }).join('');
+            renderPagination('notices-pagination', res.pagination, loadAdminNotices);
         }
 
         function editNotice(id) {
@@ -1966,17 +2430,23 @@
             loadAdminStats();
         }
 
-        async function loadInvigSeating() {
+        async function loadInvigSeating(page = pageState.invig.page, limit = pageState.invig.limit) {
+            pageState.invig = { page, limit };
             const examId = document.getElementById('invig-exam-filter').value;
             const dept = document.getElementById('filter-dept').value;
-            const params = new URLSearchParams();
+            const search = (document.getElementById('search-student')?.value || '').trim();
+            const params = new URLSearchParams({ page, limit });
             if (examId) params.set('exam_id', examId);
             if (dept) params.set('department', dept);
-            const data = await apiCall(`/api/seating?${params.toString()}`);
-            if (data.error) return showToast(data.error, 'error');
-            window.allSeatingData = data;
-            renderSummaryCards('attendance-summary', data);
-            filterSeatingTable();
+            if (search) params.set('search', search);
+
+            const res = await apiCall(`/api/seating?${params.toString()}`);
+            if (res.error) return showToast(res.error, 'error');
+            const rows = Array.isArray(res) ? res : (res.data || []);
+            window.allSeatingData = rows;
+            renderSummaryCards('attendance-summary', (res.pagination && res.pagination.summary) ? res.pagination.summary : rows);
+            renderInvigTable(rows);
+            renderPagination('invig-pagination', res.pagination, loadInvigSeating);
         }
 
         function renderInvigTable(data) {
@@ -2011,44 +2481,48 @@
         }
 
         function filterSeatingTable() {
-            const q = (document.getElementById('search-student').value || '').toLowerCase();
-            const filtered = (window.allSeatingData || []).filter(item =>
-                (item.roll_no || '').toLowerCase().includes(q) || (item.student_name || '').toLowerCase().includes(q)
-            );
-            renderInvigTable(filtered);
+            loadInvigSeating(1);
         }
 
         function filterManageTable(type) {
-            const q = (document.getElementById(`search-manage-${type}`).value || '').toLowerCase();
-            const tableBodyId = type === 'students' ? 'students-table-body' : 'invig-list-body';
-            const rows = document.getElementById(tableBodyId).getElementsByTagName('tr');
-            for (const row of rows) {
-                row.style.display = row.innerText.toLowerCase().includes(q) ? '' : 'none';
-            }
+            if (type === 'students') loadStudentsPage(1);
+            else if (type === 'invigilators') loadInvigilatorsPage(1);
         }
 
         // --- ATTENDANCE REPORT & EXPORTS ---
-        async function loadAttendanceReport() {
+        async function loadAttendanceReport(page = pageState.reports.page, limit = pageState.reports.limit) {
+            pageState.reports = { page, limit };
             const examId = document.getElementById('report-exam-select').value;
             const deptSelect = document.getElementById('report-dept-select');
             const selectedDept = deptSelect.value;
+            const selectedStatus = document.getElementById('report-status-select')?.value || '';
+            const search = (document.getElementById('report-search')?.value || '').trim();
 
-            const params = new URLSearchParams();
+            const params = new URLSearchParams({ page, limit });
             if (examId) params.set('exam_id', examId);
             if (selectedDept) params.set('department', selectedDept);
+            if (selectedStatus) params.set('attendance', selectedStatus);
+            if (search) params.set('search', search);
 
-            const data = await apiCall(`/api/seating?${params.toString()}`);
-            if (data.error) return showToast(data.error, 'error');
+            const res = await apiCall(`/api/seating?${params.toString()}`);
+            if (res.error) return showToast(res.error, 'error');
+            const data = Array.isArray(res) ? res : (res.data || []);
 
-            // Populate dynamic department options once
-            if (deptSelect.options.length <= 1 && data.length > 0) {
-                const depts = [...new Set(data.map(r => r.department).filter(Boolean))].sort();
-                deptSelect.innerHTML = '<option value="">All Depts</option>' +
-                    depts.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('');
-                deptSelect.value = selectedDept;
+            if (deptSelect.options.length <= 1) {
+                let depts = [...new Set(data.map(r => r.department).filter(Boolean))];
+                if (depts.length === 0) {
+                    const allSt = await apiCall('/api/students');
+                    if (Array.isArray(allSt)) depts = [...new Set(allSt.map(s => s.department).filter(Boolean))];
+                }
+                if (depts.length > 0) {
+                    depts.sort();
+                    deptSelect.innerHTML = '<option value="">All Depts</option>' +
+                        depts.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('');
+                    deptSelect.value = selectedDept;
+                }
             }
 
-            renderSummaryCards('admin-report-summary', data);
+            renderSummaryCards('admin-report-summary', (res.pagination && res.pagination.summary) ? res.pagination.summary : data);
             const tbody = document.getElementById('report-table-body');
             tbody.innerHTML = data.length ? data.map(r => `
                 <tr>
@@ -2060,6 +2534,7 @@
                     <td class="status-${escapeHtml((r.attendance || 'not marked').toLowerCase().replace(/\s+/g, '-'))}">${escapeHtml(r.attendance)}</td>
                 </tr>
             `).join('') : '<tr><td colspan="6" class="text-center text-muted">No attendance data found for selected filters.</td></tr>';
+            renderPagination('reports-pagination', res.pagination, loadAttendanceReport);
         }
 
         function exportReport(format) {
@@ -2093,7 +2568,12 @@
         // --- PHASE 3: STUDENT QR PASS, QR SCANNER & ANALYTICS CHARTS ---
         async function loadStudentQrPass() {
             const res = await apiCall('/api/student/qr');
-            if (res.error) return;
+            const statQr = document.getElementById('st-stat-qr');
+            if (res.error) {
+                if (statQr) statQr.textContent = 'Unavailable';
+                return;
+            }
+            if (statQr) statQr.textContent = 'Verified';
             const img = document.getElementById('student-qr-img');
             const tok = document.getElementById('student-qr-token');
             if (img && res.qr_data_url) {
@@ -2290,8 +2770,8 @@
             });
             if (qrRecentLog.length > 6) qrRecentLog.pop();
             document.getElementById('qr-recent-log').innerHTML = `
-                <div style="font-size:0.82rem;font-weight:700;color:#475569;margin-bottom:0.35rem;">Recent Scans</div>
-                ${qrRecentLog.map(item => `<div style="font-size:0.8rem;padding:0.25rem 0;border-bottom:1px solid #e2e8f0;">${escapeHtml(item.time)} — <strong>${escapeHtml(item.roll_no)}</strong> (${escapeHtml(item.seat)}) → <span class="badge-neutral">${escapeHtml(item.status)}</span></div>`).join('')}
+                <div class="qr-recent-title">Recent Scans</div>
+                ${qrRecentLog.map(item => `<div class="qr-recent-item">${escapeHtml(item.time)} — <strong>${escapeHtml(item.roll_no)}</strong> (${escapeHtml(item.seat)}) → <span class="badge-neutral">${escapeHtml(item.status)}</span></div>`).join('')}
             `;
 
             showToast(res.message, 'success', 2500);
@@ -2331,6 +2811,11 @@
                 return showToast('Chart library failed to load.', 'warning');
             }
 
+            const dark = isDarkMode();
+            const tickColor = dark ? '#cbd5e1' : '#475569';
+            const gridColor = dark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(15, 23, 42, 0.08)';
+            const legendColor = dark ? '#e2e8f0' : '#1e293b';
+
             // 1. Attendance by Exam (Stacked Bar)
             destroyChart('att');
             const attCtx = document.getElementById('chart-attendance-exam').getContext('2d');
@@ -2347,7 +2832,11 @@
                 options: {
                     responsive: true,
                     maintainAspectRatio: false,
-                    scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true, ticks: { precision: 0 } } }
+                    plugins: { legend: { labels: { color: legendColor } } },
+                    scales: {
+                        x: { stacked: true, ticks: { color: tickColor }, grid: { color: gridColor } },
+                        y: { stacked: true, beginAtZero: true, ticks: { precision: 0, color: tickColor }, grid: { color: gridColor } }
+                    }
                 }
             });
 
@@ -2359,14 +2848,18 @@
                 data: {
                     labels: data.hall_utilization.map(h => h.hall_name),
                     datasets: [
-                        { label: 'Capacity', data: data.hall_utilization.map(h => h.capacity), backgroundColor: '#cbd5e1' },
-                        { label: 'Peak Seated', data: data.hall_utilization.map(h => h.max_seated), backgroundColor: '#2563eb' }
+                        { label: 'Capacity', data: data.hall_utilization.map(h => h.capacity), backgroundColor: dark ? '#475569' : '#cbd5e1' },
+                        { label: 'Peak Seated', data: data.hall_utilization.map(h => h.max_seated), backgroundColor: typeof getActiveAccentColor === 'function' ? getActiveAccentColor() : '#2563eb' }
                     ]
                 },
                 options: {
                     responsive: true,
                     maintainAspectRatio: false,
-                    scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+                    plugins: { legend: { labels: { color: legendColor } } },
+                    scales: {
+                        x: { ticks: { color: tickColor }, grid: { color: gridColor } },
+                        y: { beginAtZero: true, ticks: { precision: 0, color: tickColor }, grid: { color: gridColor } }
+                    }
                 }
             });
 
@@ -2387,7 +2880,10 @@
                     responsive: true,
                     maintainAspectRatio: false,
                     plugins: { legend: { display: false } },
-                    scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+                    scales: {
+                        x: { ticks: { color: tickColor }, grid: { color: gridColor } },
+                        y: { beginAtZero: true, ticks: { precision: 0, color: tickColor }, grid: { color: gridColor } }
+                    }
                 }
             });
 
@@ -2403,9 +2899,165 @@
                         backgroundColor: ['#1e3a8a', '#059669', '#d97706', '#7c3aed', '#e11d48', '#0891b2', '#4f46e5', '#64748b']
                     }]
                 },
-                options: { responsive: true, maintainAspectRatio: false }
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { labels: { color: legendColor } } }
+                }
             });
         }
+
+        window.addEventListener('ehms-theme-change', () => {
+            const analyticsSection = document.getElementById('section-analytics');
+            if (analyticsSection && analyticsSection.classList.contains('active-section')) {
+                loadAdminAnalytics();
+            }
+            if (draftPreferences && window._ehmsActivePrefs) {
+                draftPreferences.theme_mode = window._ehmsActivePrefs.theme_mode || draftPreferences.theme_mode;
+                syncPreferenceControls();
+            }
+        });
+
+        // --- USER PREFERENCES & ACCOUNT SETTINGS ---
+        let savedPreferencesSnapshot = null;
+        let draftPreferences = null;
+
+        function applyRuntimePortalPreferences(prefs) {
+            if (!prefs) return;
+            const size = Number(prefs.default_page_size) || 10;
+            Object.keys(pageState).forEach((k) => {
+                pageState[k].limit = size;
+            });
+
+            const qrChk = document.getElementById('qr-auto-present');
+            if (qrChk) qrChk.checked = Boolean(prefs.qr_auto_present);
+
+            const showNotices = prefs.show_dashboard_notices !== false;
+            const stNotices = document.getElementById('student-notices-card');
+            if (stNotices) stNotices.style.display = showNotices ? '' : 'none';
+            const invNotices = document.getElementById('invig-notices-card');
+            if (invNotices) invNotices.style.display = showNotices ? '' : 'none';
+            const invigTopGrid = document.getElementById('invig-top-grid');
+            if (invigTopGrid) invigTopGrid.classList.toggle('single-col', !showNotices);
+        }
+
+        function syncPreferenceControls() {
+            const p = draftPreferences || window._ehmsActivePrefs || {};
+            document.querySelectorAll('[data-pref-theme]').forEach((btn) => {
+                btn.classList.toggle('active', btn.getAttribute('data-pref-theme') === (p.theme_mode || 'light'));
+            });
+            document.querySelectorAll('[data-pref-accent]').forEach((btn) => {
+                btn.classList.toggle('active', btn.getAttribute('data-pref-accent') === (p.accent_color || 'navy'));
+            });
+            document.querySelectorAll('[data-pref-density]').forEach((btn) => {
+                btn.classList.toggle('active', btn.getAttribute('data-pref-density') === (p.ui_density || 'comfortable'));
+            });
+            document.querySelectorAll('[data-pref-font]').forEach((btn) => {
+                btn.classList.toggle('active', btn.getAttribute('data-pref-font') === (p.font_scale || 'medium'));
+            });
+
+            const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = String(val); };
+            const setChk = (id, val) => { const el = document.getElementById(id); if (el) el.checked = Boolean(val); };
+
+            setChk('pref-reduced-motion', p.reduced_motion);
+            setVal('pref-default-page-size', p.default_page_size || 10);
+            setVal('pref-default-section', p.default_section || 'dashboard');
+            setVal('pref-invig-view', p.invig_default_view || 'table');
+            setChk('pref-qr-auto-present', p.qr_auto_present);
+            setChk('pref-show-notices', p.show_dashboard_notices !== false);
+            setChk('pref-email-notifications', p.email_notifications !== false);
+        }
+
+        function renderPreferencesSection() {
+            if (!currentSession) return;
+            const role = currentSession.role;
+            draftPreferences = { ...(savedPreferencesSnapshot || window._ehmsActivePrefs) };
+
+            const defaultSectionSelect = document.getElementById('pref-default-section');
+            const roleSections = role === 'admin'
+                ? [
+                    ['dashboard', 'Dashboard Home'],
+                    ['analytics', 'Analytics & Insights'],
+                    ['manage-exams', 'Manage Exams'],
+                    ['manage-students', 'Manage Students'],
+                    ['generate-seating', 'Generate Seating'],
+                    ['reports', 'Attendance Reports'],
+                    ['audit-logs', 'Audit Logs'],
+                    ['preferences', 'Settings & Preferences']
+                ]
+                : [
+                    ['dashboard', 'Portal Home'],
+                    ['preferences', 'Settings & Preferences']
+                ];
+            defaultSectionSelect.innerHTML = roleSections.map(([val, label]) => `<option value="${val}">${label}</option>`).join('');
+
+            document.getElementById('pref-invig-view-wrap').style.display = role === 'invigilator' ? 'block' : 'none';
+            document.getElementById('pref-qr-auto-present-wrap').style.display = (role === 'admin' || role === 'invigilator') ? 'flex' : 'none';
+            document.getElementById('pref-show-notices-wrap').style.display = (role === 'student' || role === 'invigilator') ? 'flex' : 'none';
+            document.getElementById('profile-contact-wrap').style.display = (role === 'admin' || role === 'invigilator') ? 'block' : 'none';
+
+            const idText = currentSession.roll_no || currentSession.account_username || `#${currentSession.id}`;
+            document.getElementById('pref-account-badge').textContent =
+                `${role.toUpperCase()} • ${idText}${currentSession.department ? ` • ${currentSession.department}` : ''}`;
+
+            document.getElementById('profile-name').value = currentSession.username || '';
+            document.getElementById('profile-email').value = currentSession.email || '';
+            document.getElementById('profile-contact').value = currentSession.contact || '';
+
+            syncPreferenceControls();
+        }
+
+        function previewPreference(key, value) {
+            if (!draftPreferences) draftPreferences = { ...window._ehmsActivePrefs };
+            draftPreferences[key] = value;
+            applyUserPreferences(draftPreferences);
+            applyRuntimePortalPreferences(draftPreferences);
+            syncPreferenceControls();
+        }
+
+        function discardPreferencePreview() {
+            const restored = { ...(savedPreferencesSnapshot || DEFAULT_USER_PREFERENCES) };
+            draftPreferences = { ...restored };
+            applyUserPreferences(restored);
+            applyRuntimePortalPreferences(restored);
+            syncPreferenceControls();
+            showToast('Unsaved preference changes discarded.', 'info', 2000);
+        }
+
+        async function savePreferencesForm() {
+            const res = await saveUserPreferences(draftPreferences || window._ehmsActivePrefs, true);
+            if (res.error) return showToast(res.error, 'error');
+            savedPreferencesSnapshot = { ...res.preferences };
+            draftPreferences = { ...res.preferences };
+            applyRuntimePortalPreferences(res.preferences);
+            syncPreferenceControls();
+            showToast('Your preferences have been saved!', 'success');
+        }
+
+        async function handleResetPreferences() {
+            const res = await resetUserPreferences();
+            if (res.error) return showToast(res.error, 'error');
+            savedPreferencesSnapshot = { ...res.preferences };
+            draftPreferences = { ...res.preferences };
+            applyRuntimePortalPreferences(res.preferences);
+            syncPreferenceControls();
+            showToast('Preferences reset to defaults.', 'success');
+        }
+
+        document.getElementById('profile-settings-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const data = Object.fromEntries(new FormData(e.target).entries());
+            const res = await apiCall('/api/profile', 'PUT', data);
+            if (res.error) return showToast(res.error, 'error');
+            currentSession.username = res.profile.name;
+            currentSession.email = res.profile.email;
+            currentSession.contact = res.profile.contact;
+            const userDisplay = document.getElementById('user-display');
+            if (userDisplay) userDisplay.textContent = `${currentSession.username} (${currentSession.role})`;
+            const heroName = document.getElementById('hero-student-name');
+            if (heroName && currentSession.role === 'student') heroName.textContent = `Welcome, ${currentSession.username}!`;
+            showToast(res.message, 'success');
+        });
     </script>
 </body>
 

@@ -171,6 +171,41 @@ function initDb() {
             FOREIGN KEY (assigned_invigilator_id) REFERENCES users(id) ON DELETE SET NULL
         )`);
 
+        // Password Reset OTPs Table (Phase 4)
+        db.run(`CREATE TABLE IF NOT EXISTS password_resets (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            role TEXT NOT NULL CHECK(role IN ('admin', 'invigilator', 'student')),
+            account_id INTEGER NOT NULL,
+            email TEXT NOT NULL,
+            otp_hash TEXT NOT NULL,
+            expires_at INTEGER NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            max_attempts INTEGER NOT NULL DEFAULT 5,
+            used INTEGER NOT NULL DEFAULT 0,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )`);
+
+        // Audit Logs Table (Phase 4 - append-only via app API)
+        db.run(`CREATE TABLE IF NOT EXISTS audit_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER,
+            user_identifier TEXT,
+            role TEXT,
+            action TEXT NOT NULL,
+            description TEXT NOT NULL,
+            ip_address TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )`);
+
+        // Per-User UI Preferences & Settings Table
+        db.run(`CREATE TABLE IF NOT EXISTS user_preferences (
+            role TEXT NOT NULL CHECK(role IN ('admin', 'invigilator', 'student')),
+            account_id INTEGER NOT NULL,
+            preferences_json TEXT NOT NULL DEFAULT '{}',
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (role, account_id)
+        )`);
+
         // Backward-compatible migrations for older database files
         const columnsToAdd = [
             { table: 'users', col: 'email TEXT' },
@@ -211,6 +246,10 @@ function initDb() {
         db.run('CREATE INDEX IF NOT EXISTS idx_notices_audience ON notices(audience)');
         db.run('CREATE INDEX IF NOT EXISTS idx_duty_swaps_status ON duty_swaps(status)');
         db.run('CREATE INDEX IF NOT EXISTS idx_duty_swaps_requester ON duty_swaps(requester_id)');
+        db.run('CREATE INDEX IF NOT EXISTS idx_password_resets_lookup ON password_resets(email, role, used)');
+        db.run('CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC)');
+        db.run('CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action)');
+        db.run('CREATE INDEX IF NOT EXISTS idx_audit_logs_role ON audit_logs(role)');
 
         // Seed default admin if none exists
         const adminUsername = process.env.DEFAULT_ADMIN_USERNAME || 'admin';

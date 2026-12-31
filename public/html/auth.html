@@ -7,6 +7,7 @@
     <title>Authentication | EHMS</title>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="../css/style.css">
+    <script src="../js/main.js"></script>
     <style>
         .full-height-center {
             display: flex;
@@ -17,17 +18,22 @@
             padding: 1.5rem 1rem;
         }
         .auth-card {
-            background: white;
+            background: var(--white);
             border-radius: 18px;
-            padding: 2.5rem 2rem;
+            padding: 2.25rem 2rem;
             box-shadow: 0 12px 30px rgba(15, 23, 42, 0.08);
             width: 100%;
             max-width: 500px;
-            border: 1px solid #e2e8f0;
+            border: 1px solid var(--border-color);
+        }
+        .auth-top-bar {
+            display: flex;
+            justify-content: flex-end;
+            margin-bottom: 0.75rem;
         }
         .system-title {
             text-align: center;
-            color: #1e3a8a;
+            color: var(--primary-color);
             font-size: 1.35rem;
             font-weight: 800;
             margin-bottom: 0.25rem;
@@ -35,14 +41,14 @@
         }
         .system-subtitle {
             text-align: center;
-            color: #64748b;
+            color: var(--text-muted);
             font-size: 0.9rem;
-            margin-bottom: 1.75rem;
+            margin-bottom: 1.5rem;
         }
         .btn-sign-in {
             width: 100%;
             padding: 0.9rem;
-            background-color: #1e3a8a;
+            background-color: var(--primary-color);
             color: white;
             border: none;
             border-radius: 10px;
@@ -52,25 +58,44 @@
             transition: background 0.2s;
             margin-top: 0.5rem;
         }
-        .btn-sign-in:hover { background-color: #152c6b; }
+        .btn-sign-in:hover { opacity: 0.92; }
         .btn-sign-in:disabled { opacity: 0.7; cursor: not-allowed; }
         .hidden { display: none; }
         .helper-note {
             font-size: 0.8rem;
-            color: #64748b;
-            margin-top: 0.5rem;
+            color: var(--text-muted);
+            margin-top: 0.65rem;
             text-align: center;
         }
+        .auth-link-row {
+            display: flex;
+            justify-content: flex-end;
+            margin-top: -0.5rem;
+            margin-bottom: 0.75rem;
+        }
+        .text-link-btn {
+            background: none;
+            border: none;
+            color: var(--primary-color);
+            font-size: 0.85rem;
+            font-weight: 600;
+            cursor: pointer;
+            padding: 0;
+        }
+        .text-link-btn:hover { text-decoration: underline; }
     </style>
 </head>
 
 <body>
     <main class="full-height-center">
         <div class="auth-card">
+            <div class="auth-top-bar">
+                <button type="button" data-theme-toggle class="btn btn-secondary btn-sm" onclick="toggleTheme()">🌙 Dark</button>
+            </div>
             <h1 class="system-title">EXAM HALL MANAGEMENT SYSTEM</h1>
             <p class="system-subtitle">Unified Portal for Students, Invigilators &amp; Administrators</p>
 
-            <div class="auth-toggle">
+            <div class="auth-toggle" id="auth-tabs">
                 <div class="auth-tab active" id="tab-login" onclick="switchTab('login')">Login</div>
                 <div class="auth-tab" id="tab-register" onclick="switchTab('register')">Register</div>
             </div>
@@ -95,6 +120,9 @@
                     <div class="form-group">
                         <label class="form-label" for="login-password">Password</label>
                         <input id="login-password" type="password" name="password" class="form-control" placeholder="Enter your password" autocomplete="current-password" required>
+                    </div>
+                    <div class="auth-link-row">
+                        <button type="button" class="text-link-btn" onclick="openForgotSection()">Forgot Password?</button>
                     </div>
                     <button type="submit" class="btn-sign-in">Sign In</button>
                 </form>
@@ -183,12 +211,61 @@
                 </form>
                 <p class="helper-note">Administrator accounts are provisioned by the institution and cannot be self-registered.</p>
             </div>
+
+            <!-- FORGOT PASSWORD / OTP RESET SECTION -->
+            <div id="forgot-section" class="hidden">
+                <h3 style="margin-bottom:0.25rem;">Reset Password via Email OTP</h3>
+                <p class="text-muted" style="font-size:0.85rem;margin-bottom:1rem;">Request a 6-digit OTP to your registered email, verify it, and set a new password.</p>
+                <div id="forgot-alert" class="alert" style="display:none;"></div>
+
+                <!-- Step 1: Request OTP -->
+                <form id="forgot-request-form">
+                    <div class="form-group">
+                        <label class="form-label" for="fp-role">Account Role</label>
+                        <select id="fp-role" name="role" class="form-control" required>
+                            <option value="student">Student</option>
+                            <option value="invigilator">Invigilator</option>
+                            <option value="admin">Administrator</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="fp-email">Registered Email</label>
+                        <input id="fp-email" type="email" name="email" class="form-control" placeholder="you@example.edu" required>
+                    </div>
+                    <button type="submit" id="fp-send-btn" class="btn-sign-in">Send 6-Digit OTP</button>
+                </form>
+
+                <!-- Step 2: Verify OTP & Reset Password -->
+                <form id="forgot-reset-form" class="hidden" style="margin-top:1rem;">
+                    <div class="form-group">
+                        <label class="form-label" for="fp-otp">6-Digit OTP</label>
+                        <div class="toolbar">
+                            <input id="fp-otp" type="text" name="otp" class="form-control" style="flex:1;" maxlength="6" placeholder="Enter 6-digit OTP" required>
+                            <button type="button" id="fp-verify-btn" class="btn btn-secondary" onclick="verifyResetOtp()">Verify OTP</button>
+                        </div>
+                    </div>
+                    <div id="fp-new-pass-fields" class="hidden">
+                        <div class="form-group">
+                            <label class="form-label" for="fp-new-pass">New Password (min 6 chars)</label>
+                            <input id="fp-new-pass" type="password" name="new_password" class="form-control" minlength="6" autocomplete="new-password">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="fp-confirm-pass">Confirm New Password</label>
+                            <input id="fp-confirm-pass" type="password" name="confirm_password" class="form-control" minlength="6" autocomplete="new-password">
+                        </div>
+                        <button type="submit" id="fp-reset-btn" class="btn-sign-in">Reset Password</button>
+                    </div>
+                </form>
+
+                <div class="helper-note" style="margin-top:1rem;">
+                    <button type="button" class="text-link-btn" onclick="switchTab('login')">← Back to Login</button>
+                </div>
+            </div>
         </div>
     </main>
 
     <footer>&copy; 2026 Exam Hall Management System. All rights reserved.</footer>
 
-    <script src="../js/main.js"></script>
     <script>
         // Redirect straight to dashboard if session is already active
         (async () => {
@@ -207,12 +284,26 @@
 
         function switchTab(tab) {
             const isLogin = tab === 'login';
+            document.getElementById('auth-tabs').classList.remove('hidden');
+            document.getElementById('forgot-section').classList.add('hidden');
             document.getElementById('login-section').classList.toggle('hidden', !isLogin);
             document.getElementById('register-section').classList.toggle('hidden', isLogin);
             document.getElementById('tab-login').classList.toggle('active', isLogin);
             document.getElementById('tab-register').classList.toggle('active', !isLogin);
             document.getElementById('login-alert').style.display = 'none';
             document.getElementById('register-alert').style.display = 'none';
+        }
+
+        function openForgotSection() {
+            document.getElementById('auth-tabs').classList.add('hidden');
+            document.getElementById('login-section').classList.add('hidden');
+            document.getElementById('register-section').classList.add('hidden');
+            document.getElementById('forgot-section').classList.remove('hidden');
+            document.getElementById('forgot-alert').style.display = 'none';
+            document.getElementById('forgot-reset-form').classList.add('hidden');
+            document.getElementById('fp-new-pass-fields').classList.add('hidden');
+            document.getElementById('forgot-request-form').reset();
+            document.getElementById('forgot-reset-form').reset();
         }
 
         function updateRegFields() {
@@ -262,6 +353,74 @@
             updateRegFields();
             switchTab('login');
             setAlert('login-alert', result.message + ' Please sign in.', 'success');
+        });
+
+        // Forgot Password Flow
+        document.getElementById('forgot-request-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const email = document.getElementById('fp-email').value.trim();
+            const role = document.getElementById('fp-role').value;
+            const btn = document.getElementById('fp-send-btn');
+            btn.disabled = true;
+            btn.innerText = 'Sending OTP...';
+
+            const res = await apiCall('/api/auth/forgot-password', 'POST', { email, role });
+            btn.disabled = false;
+            btn.innerText = 'Resend 6-Digit OTP';
+
+            if (res.error) {
+                setAlert('forgot-alert', res.error, 'error');
+                return;
+            }
+            setAlert('forgot-alert', res.message, 'success');
+            document.getElementById('forgot-reset-form').classList.remove('hidden');
+            document.getElementById('fp-new-pass-fields').classList.add('hidden');
+        });
+
+        async function verifyResetOtp() {
+            const email = document.getElementById('fp-email').value.trim();
+            const role = document.getElementById('fp-role').value;
+            const otp = document.getElementById('fp-otp').value.trim();
+            if (!otp) return setAlert('forgot-alert', 'Enter the 6-digit OTP first.', 'error');
+
+            const res = await apiCall('/api/auth/verify-otp', 'POST', { email, role, otp });
+            if (res.error) {
+                setAlert('forgot-alert', res.error, 'error');
+                return;
+            }
+            setAlert('forgot-alert', res.message, 'success');
+            document.getElementById('fp-new-pass-fields').classList.remove('hidden');
+            document.getElementById('fp-new-pass').required = true;
+            document.getElementById('fp-confirm-pass').required = true;
+        }
+
+        document.getElementById('forgot-reset-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const email = document.getElementById('fp-email').value.trim();
+            const role = document.getElementById('fp-role').value;
+            const otp = document.getElementById('fp-otp').value.trim();
+            const newPassword = document.getElementById('fp-new-pass').value;
+            const confirmPassword = document.getElementById('fp-confirm-pass').value;
+
+            if (newPassword !== confirmPassword) {
+                return setAlert('forgot-alert', 'Passwords do not match.', 'error');
+            }
+
+            const btn = document.getElementById('fp-reset-btn');
+            btn.disabled = true;
+            btn.innerText = 'Resetting...';
+
+            const res = await apiCall('/api/auth/reset-password', 'POST', {
+                email, role, otp, new_password: newPassword, confirm_password: confirmPassword
+            });
+            btn.disabled = false;
+            btn.innerText = 'Reset Password';
+
+            if (res.error) {
+                return setAlert('forgot-alert', res.error, 'error');
+            }
+            switchTab('login');
+            setAlert('login-alert', res.message, 'success');
         });
     </script>
 </body>

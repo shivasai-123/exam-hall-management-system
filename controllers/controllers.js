@@ -1,5 +1,6 @@
 const db = require('../database/db');
 const bcrypt = require('bcrypt');
+const crypto = require('crypto');
 const PDFDocument = require('pdfkit');
 const nodemailer = require('nodemailer');
 const xlsx = require('xlsx');
@@ -33,12 +34,152 @@ const {
 } = require('../utils/qrHelpers');
 
 const SALT_ROUNDS = 10;
+const OTP_EXPIRY_MINUTES = Math.max(1, Number(process.env.OTP_EXPIRY_MINUTES) || 10);
 const BASE_URL = (process.env.BASE_URL || `http://localhost:${process.env.PORT || 3000}`).replace(/\/+$/, '');
 const uploadsRoot = path.resolve(__dirname, '../public/uploads');
+
+const DEFAULT_USER_PREFERENCES = Object.freeze({
+    theme_mode: 'light',
+    accent_color: 'navy',
+    ui_density: 'comfortable',
+    font_scale: 'medium',
+    reduced_motion: false,
+    default_page_size: 10,
+    default_section: 'dashboard',
+    invig_default_view: 'table',
+    qr_auto_present: false,
+    email_notifications: true,
+    show_dashboard_notices: true
+});
+
+const ALLOWED_ACCENTS = ['navy', 'indigo', 'emerald', 'teal', 'crimson', 'amber'];
+const ALLOWED_SECTIONS_BY_ROLE = {
+    admin: [
+        'dashboard', 'manage-exams', 'manage-halls', 'manage-students', 'manage-invigilators',
+        'generate-seating', 'reports', 'manage-results', 'help-desk-admin', 'manage-notices',
+        'duty-swaps', 'analytics', 'audit-logs', 'preferences'
+    ],
+    invigilator: ['dashboard', 'preferences'],
+    student: ['dashboard', 'preferences']
+};
+
+function sanitizeUserPreferences(rawInput, basePrefs = DEFAULT_USER_PREFERENCES, role = 'student') {
+    const merged = { ...DEFAULT_USER_PREFERENCES, ...(basePrefs || {}) };
+    const src = rawInput && typeof rawInput === 'object' ? rawInput : {};
+    const errors = [];
+
+    if (src.theme_mode !== undefined) {
+        const val = cleanStr(src.theme_mode).toLowerCase();
+        if (!['light', 'dark', 'system'].includes(val)) errors.push('Invalid theme mode.');
+        else merged.theme_mode = val;
+    }
+    if (src.accent_color !== undefined) {
+        const val = cleanStr(src.accent_color).toLowerCase();
+        if (!ALLOWED_ACCENTS.includes(val)) errors.push('Invalid accent color.');
+        else merged.accent_color = val;
+    }
+    if (src.ui_density !== undefined) {
+        const val = cleanStr(src.ui_density).toLowerCase();
+        if (!['comfortable', 'compact'].includes(val)) errors.push('Invalid UI density.');
+        else merged.ui_density = val;
+    }
+    if (src.font_scale !== undefined) {
+        const val = cleanStr(src.font_scale).toLowerCase();
+        if (!['small', 'medium', 'large'].includes(val)) errors.push('Invalid font size.');
+        else merged.font_scale = val;
+    }
+    if (src.default_page_size !== undefined) {
+        const num = Number(src.default_page_size);
+        if (![10, 20, 50].includes(num)) errors.push('Default page size must be 10, 20, or 50.');
+        else merged.default_page_size = num;
+    }
+    if (src.default_section !== undefined) {
+        const sec = cleanStr(src.default_section);
+        const allowed = ALLOWED_SECTIONS_BY_ROLE[role] || ['dashboard', 'preferences'];
+        if (!allowed.includes(sec)) errors.push('Invalid default landing section for your role.');
+        else merged.default_section = sec;
+    }
+    if (src.invig_default_view !== undefined) {
+        const view = cleanStr(src.invig_default_view).toLowerCase();
+        if (!['table', 'grid', 'qr'].includes(view)) errors.push('Invalid invigilator default view.');
+        else merged.invig_default_view = view;
+    }
+    for (const boolKey of ['reduced_motion', 'qr_auto_present', 'email_notifications', 'show_dashboard_notices']) {
+        if (src[boolKey] !== undefined) {
+            merged[boolKey] = Boolean(src[boolKey]);
+        }
+    }
+
+    return { preferences: merged, error: errors[0] || null };
+}
 
 let cronTask = null;
 
 // --- HELPERS ---
+
+async function logAudit(actorOrReq, action, description) {
+    try {
+        let userId = null;
+        let identifier = 'anonymous';
+        let role = 'anonymous';
+        let ip = '';
+
+        if (actorOrReq && actorOrReq.session !== undefined) {
+            userId = actorOrReq.session.userId || null;
+            identifier = actorOrReq.session.accountIdentifier || actorOrReq.session.username || 'anonymous';
+            role = actorOrReq.session.role || 'anonymous';
+            ip = actorOrReq.ip || actorOrReq.headers?.['x-forwarded-for'] || '';
+        } else if (actorOrReq && typeof actorOrReq === 'object') {
+            userId = actorOrReq.userId ?? null;
+            identifier = actorOrReq.identifier || 'anonymous';
+            role = actorOrReq.role || 'anonymous';
+            ip = actorOrReq.ip || '';
+        }
+
+        const cleanIp = String(ip).split(',')[0].trim().replace(/^::ffff:/, '');
+        await db.runAsync(
+            'INSERT INTO audit_logs (user_id, user_identifier, role, action, description, ip_address) VALUES (?, ?, ?, ?, ?, ?)',
+            [userId, String(identifier).slice(0, 120), String(role).slice(0, 40), String(action).slice(0, 80), String(description).slice(0, 500), cleanIp.slice(0, 64)]
+        );
+    } catch (err) {
+        console.error('Audit log error:', err.message);
+    }
+}
+
+function getPaginationParams(query = {}) {
+    const paginated = query.page !== undefined || query.limit !== undefined || query.paginated === '1';
+    const page = Math.max(1, parseInt(query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(query.limit, 10) || 20));
+    const offset = (page - 1) * limit;
+    return { paginated, page, limit, offset };
+}
+
+async function queryPaginatedList({ selectSql, countSql, whereSql = '', orderSql = '', params = [], query = {}, transformRow = null, extraSummary = null }) {
+    const pg = getPaginationParams(query);
+    if (!pg.paginated) {
+        const rows = await db.allAsync(`${selectSql} ${whereSql} ${orderSql}`, params);
+        return transformRow ? rows.map(transformRow) : rows;
+    }
+
+    const [countRow, rows] = await Promise.all([
+        db.getAsync(`${countSql} ${whereSql}`, params),
+        db.allAsync(`${selectSql} ${whereSql} ${orderSql} LIMIT ? OFFSET ?`, [...params, pg.limit, pg.offset])
+    ]);
+    const total = Number(countRow?.total || 0);
+    const totalPages = Math.max(1, Math.ceil(total / pg.limit));
+    const data = transformRow ? rows.map(transformRow) : rows;
+
+    const pagination = {
+        page: pg.page,
+        limit: pg.limit,
+        total,
+        totalPages
+    };
+    if (extraSummary) {
+        Object.assign(pagination, extraSummary);
+    }
+    return { data, pagination };
+}
 
 function escapeHtml(value) {
     return String(value ?? '')
@@ -140,7 +281,7 @@ exports.startReminderCron = () => {
 };
 
 /* ===========================
-   AUTHENTICATION LOGIC
+   AUTHENTICATION & RECOVERY LOGIC
    =========================== */
 
 exports.login = (req, res) => {
@@ -159,21 +300,34 @@ exports.login = (req, res) => {
         ? [username, username]
         : [username, username, role];
 
-    db.get(query, params, (err, user) => {
+    db.get(query, params, async (err, user) => {
         if (err) return handleDbError(res, err, 'Database error');
-        if (!user) return res.status(401).json({ error: 'Invalid credentials or role.' });
+        if (!user) {
+            await logAudit({ identifier: username, role, ip: req.ip }, 'LOGIN_FAILED', `Failed login attempt for "${username}" (${role})`);
+            return res.status(401).json({ error: 'Invalid credentials or role.' });
+        }
 
-        bcrypt.compare(password, user.password, (cmpErr, match) => {
+        const uniqueCode = role === 'student' ? user.roll_no : user.username;
+        const accountIdent = user.name && uniqueCode && user.name !== uniqueCode
+            ? `${user.name} (${uniqueCode})`
+            : (user.name || uniqueCode);
+
+        bcrypt.compare(password, user.password, async (cmpErr, match) => {
             if (cmpErr) return res.status(500).json({ error: 'Authentication error.' });
-            if (!match) return res.status(401).json({ error: 'Invalid credentials or role.' });
+            if (!match) {
+                await logAudit({ userId: user.id, identifier: accountIdent, role, ip: req.ip }, 'LOGIN_FAILED', `Invalid password attempt for ${accountIdent} (${role})`);
+                return res.status(401).json({ error: 'Invalid credentials or role.' });
+            }
 
             // Regenerate session ID to prevent session fixation
             req.session.regenerate((regenErr) => {
                 if (regenErr) return res.status(500).json({ error: 'Session error.' });
                 req.session.userId = user.id;
                 req.session.role = role;
-                req.session.username = user.name || user.username || user.roll_no;
-                req.session.save(() => {
+                req.session.username = user.name || uniqueCode;
+                req.session.accountIdentifier = accountIdent;
+                req.session.save(async () => {
+                    await logAudit(req, 'LOGIN_SUCCESS', `Signed in as ${role} (${accountIdent})`);
                     res.json({
                         message: 'Login successful',
                         redirect: '/html/dashboard.html',
@@ -226,13 +380,14 @@ exports.register = (req, res) => {
                 `INSERT INTO students (roll_no, name, father_name, email, department, section, year_semester, password)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
                 [rollNo, name, fatherName, email, department, section, yearSemester, hash],
-                (err) => {
+                async function (err) {
                     if (err) {
                         if (err.message.includes('UNIQUE')) {
                             return res.status(409).json({ error: 'A student with this Roll Number already exists.' });
                         }
                         return handleDbError(res, err, 'Student registration failed');
                     }
+                    await logAudit({ userId: this.lastID, identifier: rollNo, role: 'student', ip: req.ip }, 'REGISTER', `Student self-registered: ${name} (${rollNo})`);
                     res.status(201).json({ message: 'Student account created successfully!' });
                 }
             );
@@ -249,13 +404,14 @@ exports.register = (req, res) => {
                 `INSERT INTO users (username, password, role, name, department, contact, email, employee_id, phone)
                  VALUES (?, ?, 'invigilator', ?, ?, ?, ?, ?, ?)`,
                 [employeeId, hash, name, department, phone, email, employeeId, phone],
-                (err) => {
+                async function (err) {
                     if (err) {
                         if (err.message.includes('UNIQUE')) {
                             return res.status(409).json({ error: 'An invigilator with this Employee ID already exists.' });
                         }
                         return handleDbError(res, err, 'Invigilator registration failed');
                     }
+                    await logAudit({ userId: this.lastID, identifier: employeeId, role: 'invigilator', ip: req.ip }, 'REGISTER', `Invigilator self-registered: ${name} (${employeeId})`);
                     res.status(201).json({ message: 'Invigilator account created successfully!' });
                 }
             );
@@ -263,10 +419,19 @@ exports.register = (req, res) => {
     });
 };
 
-exports.logout = (req, res) => {
-    req.session.destroy((err) => {
+exports.logout = async (req, res) => {
+    const actor = {
+        userId: req.session?.userId || null,
+        identifier: req.session?.accountIdentifier || req.session?.username || 'anonymous',
+        role: req.session?.role || 'anonymous',
+        ip: req.ip
+    };
+    req.session.destroy(async (err) => {
         if (err) return res.status(500).json({ error: 'Logout failed.' });
         res.clearCookie('ehms.sid');
+        if (actor.userId) {
+            await logAudit(actor, 'LOGOUT', `Signed out (${actor.identifier})`);
+        }
         res.json({ message: 'Logged out' });
     });
 };
@@ -296,12 +461,129 @@ exports.checkSession = (req, res) => {
             }
         );
     } else {
+        db.get(
+            'SELECT username, name, department, contact, phone, email, designation, admin_id, employee_id FROM users WHERE id = ?',
+            [req.session.userId],
+            (err, user) => {
+                if (err || !user) return res.json({ loggedIn: false });
+                res.json({
+                    loggedIn: true,
+                    role: req.session.role,
+                    username: user.name || req.session.username,
+                    account_username: user.username,
+                    id: req.session.userId,
+                    department: user.department,
+                    contact: user.contact || user.phone || '',
+                    email: user.email || '',
+                    designation: user.designation || '',
+                    admin_id: user.admin_id || '',
+                    employee_id: user.employee_id || ''
+                });
+            }
+        );
+    }
+};
+
+exports.getPreferences = async (req, res) => {
+    try {
+        const row = await db.getAsync(
+            'SELECT preferences_json, updated_at FROM user_preferences WHERE role = ? AND account_id = ?',
+            [req.session.role, req.session.userId]
+        );
+        let stored = {};
+        if (row && row.preferences_json) {
+            try { stored = JSON.parse(row.preferences_json); } catch (_) { stored = {}; }
+        }
+        const { preferences } = sanitizeUserPreferences(stored, DEFAULT_USER_PREFERENCES, req.session.role);
         res.json({
-            loggedIn: true,
-            role: req.session.role,
-            username: req.session.username,
-            id: req.session.userId
+            preferences,
+            defaults: DEFAULT_USER_PREFERENCES,
+            updated_at: row?.updated_at || null
         });
+    } catch (err) {
+        handleDbError(res, err, 'Failed to load user preferences');
+    }
+};
+
+exports.updatePreferences = async (req, res) => {
+    try {
+        const row = await db.getAsync(
+            'SELECT preferences_json FROM user_preferences WHERE role = ? AND account_id = ?',
+            [req.session.role, req.session.userId]
+        );
+        let current = {};
+        if (row && row.preferences_json) {
+            try { current = JSON.parse(row.preferences_json); } catch (_) { current = {}; }
+        }
+        const currentClean = sanitizeUserPreferences(current, DEFAULT_USER_PREFERENCES, req.session.role).preferences;
+        const { preferences, error } = sanitizeUserPreferences(req.body, currentClean, req.session.role);
+        if (error) return res.status(400).json({ error });
+
+        await db.runAsync(
+            `INSERT INTO user_preferences (role, account_id, preferences_json, updated_at)
+             VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+             ON CONFLICT(role, account_id) DO UPDATE SET
+                preferences_json = excluded.preferences_json,
+                updated_at = CURRENT_TIMESTAMP`,
+            [req.session.role, req.session.userId, JSON.stringify(preferences)]
+        );
+        await logAudit(req, 'PREFERENCES_UPDATED', `Updated UI/portal preferences (${preferences.theme_mode}, ${preferences.accent_color}, ${preferences.ui_density})`);
+        res.json({ message: 'Preferences saved.', preferences });
+    } catch (err) {
+        handleDbError(res, err, 'Failed to save preferences');
+    }
+};
+
+exports.resetPreferences = async (req, res) => {
+    try {
+        await db.runAsync(
+            'DELETE FROM user_preferences WHERE role = ? AND account_id = ?',
+            [req.session.role, req.session.userId]
+        );
+        await logAudit(req, 'PREFERENCES_RESET', 'Reset user preferences to defaults');
+        res.json({ message: 'Preferences reset to defaults.', preferences: { ...DEFAULT_USER_PREFERENCES } });
+    } catch (err) {
+        handleDbError(res, err, 'Failed to reset preferences');
+    }
+};
+
+exports.updateOwnProfile = async (req, res) => {
+    const name = cleanStr(req.body.name);
+    const email = cleanStr(req.body.email).toLowerCase();
+    const contact = cleanStr(req.body.contact || req.body.phone);
+
+    if (!name) {
+        return res.status(400).json({ error: 'Display name is required.' });
+    }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+
+    try {
+        if (req.session.role === 'student') {
+            await db.runAsync(
+                'UPDATE students SET name = ?, email = ? WHERE id = ?',
+                [name, email, req.session.userId]
+            );
+        } else {
+            await db.runAsync(
+                'UPDATE users SET name = ?, email = ?, contact = ?, phone = ? WHERE id = ?',
+                [name, email, contact, contact, req.session.userId]
+            );
+        }
+        req.session.username = name;
+        const currentIdent = String(req.session.accountIdentifier || '');
+        const suffixMatch = /\(([^)]+)\)$/.exec(currentIdent);
+        req.session.accountIdentifier = suffixMatch ? `${name} (${suffixMatch[1]})` : name;
+        req.session.save(async () => {
+            await logAudit(req, 'PROFILE_UPDATED', `Updated own profile details (${req.session.role})`);
+            res.json({
+                message: 'Profile updated successfully.',
+                profile: { name, email, contact }
+            });
+        });
+    } catch (err) {
+        handleDbError(res, err, 'Failed to update profile');
     }
 };
 
@@ -330,9 +612,203 @@ exports.changePassword = async (req, res) => {
 
         const hash = await bcrypt.hash(newPassword, SALT_ROUNDS);
         await db.runAsync(`UPDATE ${table} SET password = ? WHERE id = ?`, [hash, req.session.userId]);
+        await logAudit(req, 'PASSWORD_CHANGE', 'Updated account password');
         res.json({ message: 'Password updated successfully.' });
     } catch (err) {
         handleDbError(res, err, 'Failed to update password');
+    }
+};
+
+async function findAccountByEmailAndRole(email, role) {
+    if (role === 'student') {
+        return db.getAsync(
+            'SELECT id, roll_no AS identifier, name, email FROM students WHERE LOWER(email) = ?',
+            [email]
+        );
+    }
+    return db.getAsync(
+        'SELECT id, username AS identifier, name, email FROM users WHERE LOWER(email) = ? AND role = ?',
+        [email, role]
+    );
+}
+
+async function sendOtpEmail(email, name, otp, expiryMinutes) {
+    const transporter = createTransporter();
+    if (!transporter) return;
+    await transporter.sendMail({
+        from: process.env.EMAIL_USER,
+        to: email,
+        subject: 'EHMS Password Reset OTP',
+        html: `<div style="font-family: Arial, sans-serif; line-height: 1.6; color: #1f2937; max-width: 560px;">
+            <h2 style="color: #1e3a8a; margin-bottom: 8px;">Password Reset Verification</h2>
+            <p>Dear <strong>${escapeHtml(name || 'User')}</strong>,</p>
+            <p>Use the 6-digit One-Time Password (OTP) below to reset your Exam Hall Management System password:</p>
+            <div style="background:#f1f5f9;border:1px solid #cbd5e1;border-radius:10px;padding:16px;text-align:center;margin:16px 0;">
+                <span style="font-size:28px;font-weight:bold;letter-spacing:6px;color:#1e3a8a;">${escapeHtml(otp)}</span>
+            </div>
+            <p>This OTP expires in <strong>${expiryMinutes} minutes</strong> and can only be used once. If you did not request a password reset, you can safely ignore this email.</p>
+        </div>`
+    });
+}
+
+async function verifyActiveOtpRecord(email, role, otp) {
+    const record = await db.getAsync(
+        `SELECT * FROM password_resets
+         WHERE LOWER(email) = ? AND role = ? AND used = 0
+         ORDER BY id DESC LIMIT 1`,
+        [email, role]
+    );
+    if (!record) {
+        return { ok: false, status: 400, error: 'Invalid or expired OTP.' };
+    }
+    if (Date.now() > Number(record.expires_at)) {
+        await db.runAsync('UPDATE password_resets SET used = 1 WHERE id = ?', [record.id]);
+        return { ok: false, status: 400, error: 'OTP has expired. Please request a new one.' };
+    }
+    if (Number(record.attempts) >= Number(record.max_attempts)) {
+        await db.runAsync('UPDATE password_resets SET used = 1 WHERE id = ?', [record.id]);
+        return { ok: false, status: 429, error: 'Too many failed OTP attempts. Please request a new OTP.' };
+    }
+
+    const match = await bcrypt.compare(otp, record.otp_hash);
+    if (!match) {
+        const nextAttempts = Number(record.attempts) + 1;
+        const exhausted = nextAttempts >= Number(record.max_attempts);
+        await db.runAsync(
+            'UPDATE password_resets SET attempts = ?, used = ? WHERE id = ?',
+            [nextAttempts, exhausted ? 1 : 0, record.id]
+        );
+        const remaining = Number(record.max_attempts) - nextAttempts;
+        return {
+            ok: false,
+            status: exhausted ? 429 : 400,
+            error: exhausted
+                ? 'Too many failed OTP attempts. Please request a new OTP.'
+                : `Invalid OTP. ${remaining} attempt(s) remaining.`
+        };
+    }
+
+    return { ok: true, record };
+}
+
+exports.forgotPassword = async (req, res) => {
+    const email = cleanStr(req.body.email).toLowerCase();
+    const role = cleanStr(req.body.role || 'student');
+    const genericResponse = {
+        message: 'If an account with that email exists for the selected role, a 6-digit OTP has been sent.'
+    };
+
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+    if (!['student', 'invigilator', 'admin'].includes(role)) {
+        return res.status(400).json({ error: 'Please select a valid role.' });
+    }
+
+    try {
+        const account = await findAccountByEmailAndRole(email, role);
+        if (account) {
+            const otp = crypto.randomInt(100000, 1000000).toString();
+            const otpHash = await bcrypt.hash(otp, SALT_ROUNDS);
+            const expiresAt = Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000;
+
+            await db.runAsync(
+                'UPDATE password_resets SET used = 1 WHERE role = ? AND account_id = ? AND used = 0',
+                [role, account.id]
+            );
+            await db.runAsync(
+                `INSERT INTO password_resets (role, account_id, email, otp_hash, expires_at, attempts, max_attempts, used)
+                 VALUES (?, ?, ?, ?, ?, 0, 5, 0)`,
+                [role, account.id, email, otpHash, expiresAt]
+            );
+
+            await logAudit(
+                { userId: account.id, identifier: account.identifier, role, ip: req.ip },
+                'PASSWORD_RESET_REQUESTED',
+                `OTP generated for ${role} password recovery`
+            );
+
+            // Send OTP via Nodemailer without exposing email registration status on error
+            sendOtpEmail(account.email, account.name, otp, OTP_EXPIRY_MINUTES).catch((err) => {
+                console.error('Failed to send OTP email:', err.message);
+            });
+        }
+        res.json(genericResponse);
+    } catch (err) {
+        handleDbError(res, err, 'Failed to process forgot-password request');
+    }
+};
+
+exports.verifyOtp = async (req, res) => {
+    const email = cleanStr(req.body.email).toLowerCase();
+    const role = cleanStr(req.body.role || 'student');
+    const otp = cleanStr(req.body.otp);
+
+    if (!email || !otp || !['student', 'invigilator', 'admin'].includes(role)) {
+        return res.status(400).json({ error: 'Email, role, and 6-digit OTP are required.' });
+    }
+
+    try {
+        const check = await verifyActiveOtpRecord(email, role, otp);
+        if (!check.ok) {
+            await logAudit({ identifier: email, role, ip: req.ip }, 'OTP_VERIFY_FAILED', `Failed OTP verification attempt (${role})`);
+            return res.status(check.status).json({ valid: false, error: check.error });
+        }
+        res.json({ valid: true, message: 'OTP verified. Enter your new password below.' });
+    } catch (err) {
+        handleDbError(res, err, 'Failed to verify OTP');
+    }
+};
+
+exports.resetPassword = async (req, res) => {
+    const email = cleanStr(req.body.email).toLowerCase();
+    const role = cleanStr(req.body.role || 'student');
+    const otp = cleanStr(req.body.otp);
+    const newPassword = String(req.body.new_password || '');
+    const confirmPassword = String(req.body.confirm_password || '');
+
+    if (!email || !otp || !newPassword || !['student', 'invigilator', 'admin'].includes(role)) {
+        return res.status(400).json({ error: 'Email, role, OTP, and new password are required.' });
+    }
+    if (newPassword.length < 6) {
+        return res.status(400).json({ error: 'New password must be at least 6 characters long.' });
+    }
+    if (confirmPassword && newPassword !== confirmPassword) {
+        return res.status(400).json({ error: 'Passwords do not match.' });
+    }
+
+    try {
+        const check = await verifyActiveOtpRecord(email, role, otp);
+        if (!check.ok) {
+            await logAudit({ identifier: email, role, ip: req.ip }, 'PASSWORD_RESET_FAILED', `Failed OTP reset attempt (${role})`);
+            return res.status(check.status).json({ error: check.error });
+        }
+
+        const consumeRes = await db.runAsync(
+            'UPDATE password_resets SET used = 1 WHERE id = ? AND used = 0',
+            [check.record.id]
+        );
+        if (consumeRes.changes === 0) {
+            return res.status(400).json({ error: 'This OTP has already been used.' });
+        }
+
+        const newHash = await bcrypt.hash(newPassword, SALT_ROUNDS);
+        const table = role === 'student' ? 'students' : 'users';
+        await db.runAsync(`UPDATE ${table} SET password = ? WHERE id = ?`, [newHash, check.record.account_id]);
+
+        const account = await findAccountByEmailAndRole(email, role);
+        const resetIdent = account?.name && account?.identifier
+            ? `${account.name} (${account.identifier})`
+            : (account?.identifier || email);
+        await logAudit(
+            { userId: check.record.account_id, identifier: resetIdent, role, ip: req.ip },
+            'PASSWORD_RESET_SUCCESS',
+            `Password reset completed via OTP (${role})`
+        );
+
+        res.json({ message: 'Password reset successfully. You can now sign in with your new password.' });
+    } catch (err) {
+        handleDbError(res, err, 'Failed to reset password');
     }
 };
 
@@ -387,19 +863,32 @@ async function findExamScheduleConflict(candidateExam, excludeId = null) {
     return null;
 }
 
-exports.getExams = (req, res) => {
-    db.all(
-        `SELECT e.*,
+exports.getExams = async (req, res) => {
+    try {
+        const search = cleanStr(req.query.search).toLowerCase();
+        const params = [];
+        let whereSql = 'WHERE 1=1';
+        if (search) {
+            whereSql += ' AND (LOWER(e.subject_name) LIKE ? OR LOWER(e.subject_code) LIKE ? OR LOWER(e.target_departments) LIKE ? OR e.exam_date LIKE ?)';
+            const like = `%${search}%`;
+            params.push(like, like, like, like);
+        }
+
+        const result = await queryPaginatedList({
+            selectSql: `SELECT e.*,
                 (SELECT COUNT(*) FROM seating s WHERE s.exam_id = e.id) AS seated_count,
                 (SELECT COUNT(*) FROM assignments a WHERE a.exam_id = e.id) AS assigned_halls_count
-         FROM exams e
-         ORDER BY e.exam_date ASC, e.start_time ASC`,
-        [],
-        (err, rows) => {
-            if (err) return handleDbError(res, err, 'Failed to fetch exams');
-            res.json(rows);
-        }
-    );
+                FROM exams e`,
+            countSql: 'SELECT COUNT(*) AS total FROM exams e',
+            whereSql,
+            orderSql: 'ORDER BY e.exam_date ASC, e.start_time ASC',
+            params,
+            query: req.query
+        });
+        res.json(result);
+    } catch (err) {
+        handleDbError(res, err, 'Failed to fetch exams');
+    }
 };
 
 exports.addExam = async (req, res) => {
@@ -439,6 +928,7 @@ exports.addExam = async (req, res) => {
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
             [subjectCode, subjectName, examDate, startTime, endTime, targetDepartments, targetYear, targetSection]
         );
+        await logAudit(req, 'EXAM_CREATED', `Created exam "${subjectName}" (${subjectCode || '-'}) on ${examDate} ${startTime}-${endTime}`);
         res.status(201).json({ id: result.lastID, message: 'Exam added successfully.' });
     } catch (err) {
         handleDbError(res, err, 'Failed to add exam');
@@ -486,6 +976,7 @@ exports.updateExam = async (req, res) => {
             [subjectCode, subjectName, examDate, startTime, endTime, targetDepartments, targetYear, targetSection, id]
         );
         if (result.changes === 0) return res.status(404).json({ error: 'Exam not found.' });
+        await logAudit(req, 'EXAM_UPDATED', `Updated exam #${id}: "${subjectName}" (${examDate} ${startTime}-${endTime})`);
         res.json({ message: 'Exam updated successfully.' });
     } catch (err) {
         handleDbError(res, err, 'Failed to update exam');
@@ -495,14 +986,17 @@ exports.updateExam = async (req, res) => {
 exports.deleteExam = async (req, res) => {
     const id = req.params.id;
     try {
+        const existing = await db.getAsync('SELECT subject_name, exam_date FROM exams WHERE id = ?', [id]);
+        if (!existing) return res.status(404).json({ error: 'Exam not found.' });
+
         await db.runAsync('BEGIN TRANSACTION');
         await db.runAsync('DELETE FROM duty_swaps WHERE assignment_id IN (SELECT id FROM assignments WHERE exam_id = ?)', [id]);
         await db.runAsync('DELETE FROM seating WHERE exam_id = ?', [id]);
         await db.runAsync('DELETE FROM assignments WHERE exam_id = ?', [id]);
         await db.runAsync('DELETE FROM results WHERE exam_id = ?', [id]);
-        const result = await db.runAsync('DELETE FROM exams WHERE id = ?', [id]);
+        await db.runAsync('DELETE FROM exams WHERE id = ?', [id]);
         await db.runAsync('COMMIT');
-        if (result.changes === 0) return res.status(404).json({ error: 'Exam not found.' });
+        await logAudit(req, 'EXAM_DELETED', `Deleted exam #${id}: "${existing.subject_name}" (${existing.exam_date})`);
         res.json({ message: 'Exam deleted successfully.' });
     } catch (err) {
         await db.runAsync('ROLLBACK').catch(() => {});
@@ -520,15 +1014,32 @@ function parseOptionalGridDim(value) {
     return Number.isInteger(num) && num > 0 ? num : NaN;
 }
 
-exports.getHalls = (req, res) => {
-    db.all('SELECT * FROM halls ORDER BY hall_name ASC', [], (err, rows) => {
-        if (err) return handleDbError(res, err, 'Failed to fetch halls');
-        const enriched = rows.map((h) => {
-            const dims = computeHallDimensions(h);
-            return { ...h, effective_rows: dims.rows, effective_cols: dims.cols };
+exports.getHalls = async (req, res) => {
+    try {
+        const search = cleanStr(req.query.search).toLowerCase();
+        const params = [];
+        let whereSql = 'WHERE 1=1';
+        if (search) {
+            whereSql += ' AND (LOWER(hall_name) LIKE ? OR LOWER(location) LIKE ?)';
+            const like = `%${search}%`;
+            params.push(like, like);
+        }
+        const result = await queryPaginatedList({
+            selectSql: 'SELECT * FROM halls',
+            countSql: 'SELECT COUNT(*) AS total FROM halls',
+            whereSql,
+            orderSql: 'ORDER BY hall_name ASC',
+            params,
+            query: req.query,
+            transformRow: (h) => {
+                const dims = computeHallDimensions(h);
+                return { ...h, effective_rows: dims.rows, effective_cols: dims.cols };
+            }
         });
-        res.json(enriched);
-    });
+        res.json(result);
+    } catch (err) {
+        handleDbError(res, err, 'Failed to fetch halls');
+    }
 };
 
 exports.addHall = (req, res) => {
@@ -551,13 +1062,14 @@ exports.addHall = (req, res) => {
     db.run(
         'INSERT INTO halls (hall_name, capacity, location, rows, cols) VALUES (?, ?, ?, ?, ?)',
         [hallName, capacity, location, rows, cols],
-        function (err) {
+        async function (err) {
             if (err) {
                 if (err.message.includes('UNIQUE')) {
                     return res.status(409).json({ error: 'A hall with this name already exists.' });
                 }
                 return handleDbError(res, err, 'Failed to add hall');
             }
+            await logAudit(req, 'HALL_CREATED', `Created hall "${hallName}" (capacity: ${capacity})`);
             res.status(201).json({ id: this.lastID, message: 'Hall added successfully.' });
         }
     );
@@ -584,7 +1096,7 @@ exports.updateHall = (req, res) => {
     db.run(
         'UPDATE halls SET hall_name = ?, capacity = ?, location = ?, rows = ?, cols = ? WHERE id = ?',
         [hallName, capacity, location, rows, cols, id],
-        function (err) {
+        async function (err) {
             if (err) {
                 if (err.message.includes('UNIQUE')) {
                     return res.status(409).json({ error: 'A hall with this name already exists.' });
@@ -592,6 +1104,7 @@ exports.updateHall = (req, res) => {
                 return handleDbError(res, err, 'Failed to update hall');
             }
             if (this.changes === 0) return res.status(404).json({ error: 'Hall not found.' });
+            await logAudit(req, 'HALL_UPDATED', `Updated hall #${id}: "${hallName}" (capacity: ${capacity})`);
             res.json({ message: 'Hall updated successfully.' });
         }
     );
@@ -600,13 +1113,16 @@ exports.updateHall = (req, res) => {
 exports.deleteHall = async (req, res) => {
     const id = req.params.id;
     try {
+        const existing = await db.getAsync('SELECT hall_name FROM halls WHERE id = ?', [id]);
+        if (!existing) return res.status(404).json({ error: 'Hall not found.' });
+
         await db.runAsync('BEGIN TRANSACTION');
         await db.runAsync('DELETE FROM duty_swaps WHERE assignment_id IN (SELECT id FROM assignments WHERE hall_id = ?)', [id]);
         await db.runAsync('DELETE FROM seating WHERE hall_id = ?', [id]);
         await db.runAsync('DELETE FROM assignments WHERE hall_id = ?', [id]);
-        const result = await db.runAsync('DELETE FROM halls WHERE id = ?', [id]);
+        await db.runAsync('DELETE FROM halls WHERE id = ?', [id]);
         await db.runAsync('COMMIT');
-        if (result.changes === 0) return res.status(404).json({ error: 'Hall not found.' });
+        await logAudit(req, 'HALL_DELETED', `Deleted hall #${id}: "${existing.hall_name}"`);
         res.json({ message: 'Hall deleted successfully.' });
     } catch (err) {
         await db.runAsync('ROLLBACK').catch(() => {});
@@ -618,15 +1134,35 @@ exports.deleteHall = async (req, res) => {
    STUDENT MANAGEMENT
    =========================== */
 
-exports.getStudents = (req, res) => {
-    db.all(
-        'SELECT id, roll_no, name, father_name, department, section, year_semester, email, photo_path, signature_path FROM students ORDER BY roll_no ASC',
-        [],
-        (err, rows) => {
-            if (err) return handleDbError(res, err, 'Failed to fetch students');
-            res.json(rows);
+exports.getStudents = async (req, res) => {
+    try {
+        const search = cleanStr(req.query.search).toLowerCase();
+        const dept = cleanStr(req.query.department).toUpperCase();
+        const params = [];
+        let whereSql = 'WHERE 1=1';
+
+        if (search) {
+            whereSql += ' AND (LOWER(roll_no) LIKE ? OR LOWER(name) LIKE ? OR LOWER(department) LIKE ? OR LOWER(email) LIKE ?)';
+            const like = `%${search}%`;
+            params.push(like, like, like, like);
         }
-    );
+        if (dept) {
+            whereSql += ' AND UPPER(department) = ?';
+            params.push(dept);
+        }
+
+        const result = await queryPaginatedList({
+            selectSql: 'SELECT id, roll_no, name, father_name, department, section, year_semester, email, photo_path, signature_path FROM students',
+            countSql: 'SELECT COUNT(*) AS total FROM students',
+            whereSql,
+            orderSql: 'ORDER BY roll_no ASC',
+            params,
+            query: req.query
+        });
+        res.json(result);
+    } catch (err) {
+        handleDbError(res, err, 'Failed to fetch students');
+    }
 };
 
 exports.addStudent = (req, res) => {
@@ -649,13 +1185,14 @@ exports.addStudent = (req, res) => {
             `INSERT INTO students (roll_no, name, father_name, department, section, email, year_semester, password)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
             [rollNo, name, fatherName, department, section, email, yearSemester, hash],
-            function (err) {
+            async function (err) {
                 if (err) {
                     if (err.message.includes('UNIQUE')) {
                         return res.status(409).json({ error: 'A student with this Roll Number already exists.' });
                     }
                     return handleDbError(res, err, 'Failed to add student');
                 }
+                await logAudit(req, 'STUDENT_CREATED', `Added student ${name} (${rollNo}, ${department})`);
                 res.status(201).json({ id: this.lastID, message: 'Student added successfully. Default password is their Roll No.' });
             }
         );
@@ -681,7 +1218,7 @@ exports.updateStudent = (req, res) => {
          SET roll_no = ?, name = ?, father_name = ?, department = ?, section = ?, email = ?, year_semester = ?
          WHERE id = ?`,
         [rollNo, name, fatherName, department, section, email, yearSemester, id],
-        function (err) {
+        async function (err) {
             if (err) {
                 if (err.message.includes('UNIQUE')) {
                     return res.status(409).json({ error: 'Another student already uses this Roll Number.' });
@@ -689,6 +1226,7 @@ exports.updateStudent = (req, res) => {
                 return handleDbError(res, err, 'Failed to update student');
             }
             if (this.changes === 0) return res.status(404).json({ error: 'Student not found.' });
+            await logAudit(req, 'STUDENT_UPDATED', `Updated student #${id}: ${name} (${rollNo})`);
             res.json({ message: 'Student updated successfully.' });
         }
     );
@@ -772,6 +1310,7 @@ exports.bulkImportStudents = async (req, res) => {
         }
 
         await db.runAsync('COMMIT');
+        await logAudit(req, 'STUDENTS_BULK_IMPORTED', `Bulk imported ${normalizedRows.length} student record(s)`);
         res.json({
             message: `Successfully imported ${normalizedRows.length} student(s). New students can log in with their Roll No as default password.`
         });
@@ -788,18 +1327,20 @@ exports.bulkImportStudents = async (req, res) => {
 exports.deleteStudent = async (req, res) => {
     const id = req.params.id;
     try {
-        const student = await db.getAsync('SELECT photo_path, signature_path FROM students WHERE id = ?', [id]);
+        const student = await db.getAsync('SELECT roll_no, name, photo_path, signature_path FROM students WHERE id = ?', [id]);
         if (!student) return res.status(404).json({ error: 'Student not found.' });
 
         await db.runAsync('BEGIN TRANSACTION');
         await db.runAsync('DELETE FROM seating WHERE student_id = ?', [id]);
         await db.runAsync('DELETE FROM results WHERE student_id = ?', [id]);
         await db.runAsync('DELETE FROM queries WHERE student_id = ?', [id]);
+        await db.runAsync("DELETE FROM user_preferences WHERE role = 'student' AND account_id = ?", [id]);
         await db.runAsync('DELETE FROM students WHERE id = ?', [id]);
         await db.runAsync('COMMIT');
 
         safeUnlinkUpload(student.photo_path);
         safeUnlinkUpload(student.signature_path);
+        await logAudit(req, 'STUDENT_DELETED', `Deleted student #${id}: ${student.name} (${student.roll_no})`);
         res.json({ message: 'Student deleted successfully.' });
     } catch (err) {
         await db.runAsync('ROLLBACK').catch(() => {});
@@ -822,6 +1363,7 @@ exports.uploadPhoto = async (req, res) => {
         }
         await db.runAsync('UPDATE students SET photo_path = ? WHERE id = ?', [filePath, req.session.userId]);
         safeUnlinkUpload(existing.photo_path);
+        await logAudit(req, 'PHOTO_UPLOADED', 'Uploaded student passport photo');
         res.json({ message: 'Photo uploaded successfully.', path: filePath });
     } catch (err) {
         safeUnlinkUpload(filePath);
@@ -840,6 +1382,7 @@ exports.uploadSignature = async (req, res) => {
         }
         await db.runAsync('UPDATE students SET signature_path = ? WHERE id = ?', [filePath, req.session.userId]);
         safeUnlinkUpload(existing.signature_path);
+        await logAudit(req, 'SIGNATURE_UPLOADED', 'Uploaded student digital signature');
         res.json({ message: 'Signature uploaded successfully.', path: filePath });
     } catch (err) {
         safeUnlinkUpload(filePath);
@@ -851,15 +1394,29 @@ exports.uploadSignature = async (req, res) => {
    INVIGILATOR MANAGEMENT
    =========================== */
 
-exports.getInvigilators = (req, res) => {
-    db.all(
-        "SELECT id, username, name, department, email, contact, phone FROM users WHERE role = 'invigilator' ORDER BY name ASC, username ASC",
-        [],
-        (err, rows) => {
-            if (err) return handleDbError(res, err, 'Failed to fetch invigilators');
-            res.json(rows);
+exports.getInvigilators = async (req, res) => {
+    try {
+        const search = cleanStr(req.query.search).toLowerCase();
+        const params = [];
+        let whereSql = "WHERE role = 'invigilator'";
+        if (search) {
+            whereSql += ' AND (LOWER(username) LIKE ? OR LOWER(name) LIKE ? OR LOWER(department) LIKE ? OR LOWER(email) LIKE ?)';
+            const like = `%${search}%`;
+            params.push(like, like, like, like);
         }
-    );
+
+        const result = await queryPaginatedList({
+            selectSql: 'SELECT id, username, name, department, email, contact, phone FROM users',
+            countSql: 'SELECT COUNT(*) AS total FROM users',
+            whereSql,
+            orderSql: 'ORDER BY name ASC, username ASC',
+            params,
+            query: req.query
+        });
+        res.json(result);
+    } catch (err) {
+        handleDbError(res, err, 'Failed to fetch invigilators');
+    }
 };
 
 exports.addInvigilator = (req, res) => {
@@ -883,13 +1440,14 @@ exports.addInvigilator = (req, res) => {
             `INSERT INTO users (username, password, role, name, department, email, contact, phone, employee_id)
              VALUES (?, ?, 'invigilator', ?, ?, ?, ?, ?, ?)`,
             [username, hash, name, department, email, contact, contact, username],
-            function (err) {
+            async function (err) {
                 if (err) {
                     if (err.message.includes('UNIQUE')) {
                         return res.status(409).json({ error: 'An invigilator with this username already exists.' });
                     }
                     return handleDbError(res, err, 'Failed to add invigilator');
                 }
+                await logAudit(req, 'INVIGILATOR_CREATED', `Added invigilator ${name} (${username}, ${department})`);
                 res.status(201).json({
                     id: this.lastID,
                     message: req.body.password
@@ -918,7 +1476,7 @@ exports.updateInvigilator = (req, res) => {
          SET username = ?, name = ?, department = ?, email = ?, contact = ?, phone = ?
          WHERE id = ? AND role = 'invigilator'`,
         [username, name, department, email, contact, contact, id],
-        function (err) {
+        async function (err) {
             if (err) {
                 if (err.message.includes('UNIQUE')) {
                     return res.status(409).json({ error: 'Another user already uses this username.' });
@@ -926,6 +1484,7 @@ exports.updateInvigilator = (req, res) => {
                 return handleDbError(res, err, 'Failed to update invigilator');
             }
             if (this.changes === 0) return res.status(404).json({ error: 'Invigilator not found.' });
+            await logAudit(req, 'INVIGILATOR_UPDATED', `Updated invigilator #${id}: ${name} (${username})`);
             res.json({ message: 'Invigilator updated successfully.' });
         }
     );
@@ -934,6 +1493,9 @@ exports.updateInvigilator = (req, res) => {
 exports.deleteInvigilator = async (req, res) => {
     const id = req.params.id;
     try {
+        const existing = await db.getAsync("SELECT username, name FROM users WHERE id = ? AND role = 'invigilator'", [id]);
+        if (!existing) return res.status(404).json({ error: 'Invigilator not found.' });
+
         await db.runAsync('BEGIN TRANSACTION');
         await db.runAsync(
             'DELETE FROM duty_swaps WHERE requester_id = ? OR assignment_id IN (SELECT id FROM assignments WHERE invigilator_id = ?)',
@@ -942,9 +1504,10 @@ exports.deleteInvigilator = async (req, res) => {
         await db.runAsync('UPDATE duty_swaps SET suggested_invigilator_id = NULL WHERE suggested_invigilator_id = ?', [id]);
         await db.runAsync('UPDATE duty_swaps SET assigned_invigilator_id = NULL WHERE assigned_invigilator_id = ?', [id]);
         await db.runAsync('DELETE FROM assignments WHERE invigilator_id = ?', [id]);
-        const result = await db.runAsync("DELETE FROM users WHERE id = ? AND role = 'invigilator'", [id]);
+        await db.runAsync("DELETE FROM user_preferences WHERE role = 'invigilator' AND account_id = ?", [id]);
+        await db.runAsync("DELETE FROM users WHERE id = ? AND role = 'invigilator'", [id]);
         await db.runAsync('COMMIT');
-        if (result.changes === 0) return res.status(404).json({ error: 'Invigilator not found.' });
+        await logAudit(req, 'INVIGILATOR_DELETED', `Deleted invigilator #${id}: ${existing.name || existing.username}`);
         res.json({ message: 'Invigilator deleted successfully.' });
     } catch (err) {
         await db.runAsync('ROLLBACK').catch(() => {});
@@ -1245,6 +1808,7 @@ exports.generateSeating = async (req, res) => {
             );
         }
         await db.runAsync('COMMIT');
+        await logAudit(req, 'SEATING_GENERATED', `Generated ${mode} seating for "${exam.subject_name}" (#${exam.id}): ${seating.length} student(s) across ${allocation.hallsUsed.length} hall(s)`);
 
         // Non-blocking email alerts
         sendEmailNotifications(seating, 'Exam Hall Ticket Released').catch((e) => console.error('Email error:', e.message));
@@ -1274,6 +1838,7 @@ exports.clearSeating = async (req, res) => {
         const seatRes = await db.runAsync('DELETE FROM seating WHERE exam_id = ?', [examId]);
         await db.runAsync('DELETE FROM assignments WHERE exam_id = ?', [examId]);
         await db.runAsync('COMMIT');
+        await logAudit(req, 'SEATING_CLEARED', `Cleared ${seatRes.changes} seating allocation(s) for exam #${examId}`);
         res.json({ message: `Cleared ${seatRes.changes} seating allocation(s) and hall assignments.` });
     } catch (err) {
         await db.runAsync('ROLLBACK').catch(() => {});
@@ -1456,103 +2021,168 @@ async function sendInvigilatorNotifications(teachers) {
     }
 }
 
-exports.getSeating = (req, res) => {
-    const { student_id, exam_id, hall_id, department } = req.query;
+exports.getSeating = async (req, res) => {
+    const { student_id, exam_id, hall_id, department, attendance, search } = req.query;
 
-    let sql = `
-        SELECT s.id AS seating_id, s.exam_id, s.student_id, s.hall_id,
-               s.seat_number, s.seat_row, s.seat_col, s.attendance,
-               st.name AS student_name, st.roll_no, st.department, st.photo_path,
-               h.hall_name, h.location AS hall_location,
-               e.subject_code, e.subject_name, e.exam_date, e.start_time, e.end_time,
-               u.name AS teacher_name
+    const fromJoinSql = `
         FROM seating s
         JOIN students st ON s.student_id = st.id
         JOIN halls h ON s.hall_id = h.id
         JOIN exams e ON s.exam_id = e.id
         LEFT JOIN assignments a ON (a.exam_id = s.exam_id AND a.hall_id = s.hall_id)
         LEFT JOIN users u ON a.invigilator_id = u.id
-        WHERE 1=1
     `;
+    let whereSql = 'WHERE 1=1';
     const params = [];
 
     // Enforce RBAC: students can ONLY view their own seating rows
     if (req.session.role === 'student') {
-        sql += ' AND s.student_id = ?';
+        whereSql += ' AND s.student_id = ?';
         params.push(req.session.userId);
     } else if (student_id) {
-        sql += ' AND s.student_id = ?';
+        whereSql += ' AND s.student_id = ?';
         params.push(student_id);
     }
 
     if (exam_id) {
-        sql += ' AND s.exam_id = ?';
+        whereSql += ' AND s.exam_id = ?';
         params.push(exam_id);
     }
     if (hall_id) {
-        sql += ' AND s.hall_id = ?';
+        whereSql += ' AND s.hall_id = ?';
         params.push(hall_id);
     }
     if (department) {
-        sql += ' AND st.department = ?';
+        whereSql += ' AND UPPER(st.department) = ?';
         params.push(cleanStr(department).toUpperCase());
     }
+    if (attendance) {
+        whereSql += ' AND s.attendance = ?';
+        params.push(cleanStr(attendance));
+    }
+    if (search) {
+        const like = `%${cleanStr(search).toLowerCase()}%`;
+        whereSql += ' AND (LOWER(st.roll_no) LIKE ? OR LOWER(st.name) LIKE ? OR LOWER(s.seat_number) LIKE ? OR LOWER(h.hall_name) LIKE ?)';
+        params.push(like, like, like, like);
+    }
 
-    sql += ' ORDER BY e.exam_date ASC, h.hall_name ASC, st.roll_no ASC';
+    try {
+        const pg = getPaginationParams(req.query);
+        let extraSummary = null;
+        if (pg.paginated) {
+            const agg = await db.getAsync(
+                `SELECT COUNT(*) AS total,
+                        SUM(CASE WHEN s.attendance = 'Present' THEN 1 ELSE 0 END) AS present,
+                        SUM(CASE WHEN s.attendance = 'Absent' THEN 1 ELSE 0 END) AS absent
+                 ${fromJoinSql} ${whereSql}`,
+                params
+            );
+            const present = Number(agg?.present || 0);
+            const absent = Number(agg?.absent || 0);
+            const totalAll = Number(agg?.total || 0);
+            extraSummary = {
+                summary: {
+                    total: totalAll,
+                    present,
+                    absent,
+                    pending: Math.max(0, totalAll - present - absent)
+                }
+            };
+        }
 
-    db.all(sql, params, (err, rows) => {
-        if (err) return handleDbError(res, err, 'Failed to fetch seating');
-        res.json(rows);
-    });
+        const result = await queryPaginatedList({
+            selectSql: `SELECT s.id AS seating_id, s.exam_id, s.student_id, s.hall_id,
+                               s.seat_number, s.seat_row, s.seat_col, s.attendance,
+                               st.name AS student_name, st.roll_no, st.department, st.photo_path,
+                               h.hall_name, h.location AS hall_location,
+                               e.subject_code, e.subject_name, e.exam_date, e.start_time, e.end_time,
+                               u.name AS teacher_name ${fromJoinSql}`,
+            countSql: `SELECT COUNT(*) AS total ${fromJoinSql}`,
+            whereSql,
+            orderSql: 'ORDER BY e.exam_date ASC, h.hall_name ASC, st.roll_no ASC',
+            params,
+            query: req.query,
+            extraSummary
+        });
+        res.json(result);
+    } catch (err) {
+        handleDbError(res, err, 'Failed to fetch seating');
+    }
 };
 
-exports.updateAttendance = (req, res) => {
+exports.updateAttendance = async (req, res) => {
     const seatingId = req.body.seating_id;
     const status = cleanStr(req.body.status);
     if (!seatingId || !['Present', 'Absent', 'Not Marked'].includes(status)) {
         return res.status(400).json({ error: 'Valid seating_id and status (Present, Absent, or Not Marked) are required.' });
     }
 
-    db.run('UPDATE seating SET attendance = ? WHERE id = ?', [status, seatingId], function (err) {
-        if (err) return handleDbError(res, err, 'Failed to update attendance');
-        if (this.changes === 0) return res.status(404).json({ error: 'Seating record not found.' });
+    try {
+        const detail = await db.getAsync(
+            `SELECT s.seat_number, st.roll_no, st.name AS student_name, e.subject_name
+             FROM seating s
+             JOIN students st ON s.student_id = st.id
+             JOIN exams e ON s.exam_id = e.id
+             WHERE s.id = ?`,
+            [seatingId]
+        );
+        const result = await db.runAsync('UPDATE seating SET attendance = ? WHERE id = ?', [status, seatingId]);
+        if (result.changes === 0) return res.status(404).json({ error: 'Seating record not found.' });
+        const desc = detail
+            ? `Marked ${detail.roll_no} (${detail.student_name}) as "${status}" for ${detail.subject_name} (Seat ${detail.seat_number})`
+            : `Marked seating #${seatingId} as "${status}"`;
+        await logAudit(req, 'ATTENDANCE_UPDATED', desc);
         res.json({ message: `Attendance marked as ${status}.` });
-    });
+    } catch (err) {
+        handleDbError(res, err, 'Failed to update attendance');
+    }
 };
 
 /* ===========================
    RESULTS
    =========================== */
 
-exports.getResults = (req, res) => {
-    let sql = `
-        SELECT r.id, r.student_id, r.exam_id, r.marks, r.grade, r.remarks,
-               st.roll_no, st.name AS student_name, st.department,
-               e.subject_code, e.subject_name, e.exam_date
+exports.getResults = async (req, res) => {
+    const fromJoinSql = `
         FROM results r
         JOIN exams e ON r.exam_id = e.id
         JOIN students st ON r.student_id = st.id
-        WHERE 1=1
     `;
+    let whereSql = 'WHERE 1=1';
     const params = [];
 
     if (req.session.role === 'student') {
-        sql += ' AND r.student_id = ?';
+        whereSql += ' AND r.student_id = ?';
         params.push(req.session.userId);
     } else if (req.query.student_id) {
-        sql += ' AND r.student_id = ?';
+        whereSql += ' AND r.student_id = ?';
         params.push(req.query.student_id);
     }
     if (req.query.exam_id) {
-        sql += ' AND r.exam_id = ?';
+        whereSql += ' AND r.exam_id = ?';
         params.push(req.query.exam_id);
     }
-    sql += ' ORDER BY e.exam_date DESC, st.roll_no ASC';
+    if (req.query.search) {
+        const like = `%${cleanStr(req.query.search).toLowerCase()}%`;
+        whereSql += ' AND (LOWER(st.roll_no) LIKE ? OR LOWER(st.name) LIKE ? OR LOWER(e.subject_name) LIKE ? OR LOWER(r.grade) LIKE ?)';
+        params.push(like, like, like, like);
+    }
 
-    db.all(sql, params, (err, rows) => {
-        if (err) return handleDbError(res, err, 'Failed to fetch results');
-        res.json(rows || []);
-    });
+    try {
+        const result = await queryPaginatedList({
+            selectSql: `SELECT r.id, r.student_id, r.exam_id, r.marks, r.grade, r.remarks,
+                               st.roll_no, st.name AS student_name, st.department,
+                               e.subject_code, e.subject_name, e.exam_date ${fromJoinSql}`,
+            countSql: `SELECT COUNT(*) AS total ${fromJoinSql}`,
+            whereSql,
+            orderSql: 'ORDER BY e.exam_date DESC, st.roll_no ASC',
+            params,
+            query: req.query
+        });
+        res.json(result);
+    } catch (err) {
+        handleDbError(res, err, 'Failed to fetch results');
+    }
 };
 
 exports.addResult = (req, res) => {
@@ -1576,42 +2206,61 @@ exports.addResult = (req, res) => {
             grade = excluded.grade,
             remarks = excluded.remarks`,
         [studentId, examId, marks, grade, remarks],
-        (err) => {
+        async (err) => {
             if (err) return handleDbError(res, err, 'Failed to publish result');
+            await logAudit(req, 'RESULT_PUBLISHED', `Published result for student #${studentId}, exam #${examId}: ${marks} (${grade})`);
             res.json({ message: `Result published successfully (Grade: ${grade}).`, grade });
         }
     );
 };
 
-exports.deleteResult = (req, res) => {
-    db.run('DELETE FROM results WHERE id = ?', [req.params.id], function (err) {
-        if (err) return handleDbError(res, err, 'Failed to delete result');
-        if (this.changes === 0) return res.status(404).json({ error: 'Result not found.' });
+exports.deleteResult = async (req, res) => {
+    try {
+        const result = await db.runAsync('DELETE FROM results WHERE id = ?', [req.params.id]);
+        if (result.changes === 0) return res.status(404).json({ error: 'Result not found.' });
+        await logAudit(req, 'RESULT_DELETED', `Deleted result #${req.params.id}`);
         res.json({ message: 'Result deleted successfully.' });
-    });
+    } catch (err) {
+        handleDbError(res, err, 'Failed to delete result');
+    }
 };
 
 /* ===========================
    HELP DESK QUERIES
    =========================== */
 
-exports.getQueries = (req, res) => {
-    let sql = `
-        SELECT q.*, st.name AS student_name, st.roll_no, st.department
-        FROM queries q
-        JOIN students st ON q.student_id = st.id
-    `;
+exports.getQueries = async (req, res) => {
+    const fromJoinSql = 'FROM queries q JOIN students st ON q.student_id = st.id';
+    let whereSql = 'WHERE 1=1';
     const params = [];
+
     if (req.session.role === 'student') {
-        sql += ' WHERE q.student_id = ?';
+        whereSql += ' AND q.student_id = ?';
         params.push(req.session.userId);
     }
-    sql += ' ORDER BY q.created_at DESC';
+    if (req.query.status) {
+        whereSql += ' AND q.status = ?';
+        params.push(cleanStr(req.query.status));
+    }
+    if (req.query.search) {
+        const like = `%${cleanStr(req.query.search).toLowerCase()}%`;
+        whereSql += ' AND (LOWER(q.subject) LIKE ? OR LOWER(q.message) LIKE ? OR LOWER(st.name) LIKE ? OR LOWER(st.roll_no) LIKE ?)';
+        params.push(like, like, like, like);
+    }
 
-    db.all(sql, params, (err, rows) => {
-        if (err) return handleDbError(res, err, 'Failed to fetch queries');
-        res.json(rows || []);
-    });
+    try {
+        const result = await queryPaginatedList({
+            selectSql: `SELECT q.*, st.name AS student_name, st.roll_no, st.department ${fromJoinSql}`,
+            countSql: `SELECT COUNT(*) AS total ${fromJoinSql}`,
+            whereSql,
+            orderSql: 'ORDER BY q.created_at DESC, q.id DESC',
+            params,
+            query: req.query
+        });
+        res.json(result);
+    } catch (err) {
+        handleDbError(res, err, 'Failed to fetch queries');
+    }
 };
 
 exports.addQuery = (req, res) => {
@@ -1623,34 +2272,40 @@ exports.addQuery = (req, res) => {
     db.run(
         'INSERT INTO queries (student_id, subject, message) VALUES (?, ?, ?)',
         [req.session.userId, subject, message],
-        function (err) {
+        async function (err) {
             if (err) return handleDbError(res, err, 'Failed to submit query');
+            await logAudit(req, 'QUERY_CREATED', `Submitted help desk query #${this.lastID}: "${subject}"`);
             res.status(201).json({ id: this.lastID, message: 'Query submitted successfully.' });
         }
     );
 };
 
-exports.resolveQuery = (req, res) => {
+exports.resolveQuery = async (req, res) => {
     const response = cleanStr(req.body.response);
     if (!response) return res.status(400).json({ error: 'Response text is required.' });
 
-    db.run(
-        "UPDATE queries SET response = ?, status = 'Resolved' WHERE id = ?",
-        [response, req.params.id],
-        function (err) {
-            if (err) return handleDbError(res, err, 'Failed to resolve query');
-            if (this.changes === 0) return res.status(404).json({ error: 'Query not found.' });
-            res.json({ message: 'Query resolved successfully.' });
-        }
-    );
+    try {
+        const result = await db.runAsync(
+            "UPDATE queries SET response = ?, status = 'Resolved' WHERE id = ?",
+            [response, req.params.id]
+        );
+        if (result.changes === 0) return res.status(404).json({ error: 'Query not found.' });
+        await logAudit(req, 'QUERY_RESOLVED', `Resolved help desk query #${req.params.id}`);
+        res.json({ message: 'Query resolved successfully.' });
+    } catch (err) {
+        handleDbError(res, err, 'Failed to resolve query');
+    }
 };
 
-exports.deleteQuery = (req, res) => {
-    db.run('DELETE FROM queries WHERE id = ?', [req.params.id], function (err) {
-        if (err) return handleDbError(res, err, 'Failed to delete query');
-        if (this.changes === 0) return res.status(404).json({ error: 'Query not found.' });
+exports.deleteQuery = async (req, res) => {
+    try {
+        const result = await db.runAsync('DELETE FROM queries WHERE id = ?', [req.params.id]);
+        if (result.changes === 0) return res.status(404).json({ error: 'Query not found.' });
+        await logAudit(req, 'QUERY_DELETED', `Deleted help desk query #${req.params.id}`);
         res.json({ message: 'Query deleted successfully.' });
-    });
+    } catch (err) {
+        handleDbError(res, err, 'Failed to delete query');
+    }
 };
 
 /* ===========================
@@ -1675,7 +2330,7 @@ exports.exportSeatingCSV = (req, res) => {
     if (department) { sql += ' AND st.department = ?'; params.push(cleanStr(department).toUpperCase()); }
     sql += ' ORDER BY e.exam_date ASC, h.hall_name ASC, st.roll_no ASC';
 
-    db.all(sql, params, (err, rows) => {
+    db.all(sql, params, async (err, rows) => {
         if (err) return handleDbError(res, err, 'Failed to export CSV');
         const headers = ['Roll No', 'Student Name', 'Department', 'Subject Code', 'Subject', 'Date', 'Start', 'End', 'Hall', 'Seat No', 'Attendance'];
         const lines = [headers.join(',')];
@@ -1685,6 +2340,7 @@ exports.exportSeatingCSV = (req, res) => {
                 r.exam_date, r.start_time, r.end_time, r.hall_name, r.seat_number, r.attendance
             ].map(escapeCsvCell).join(','));
         });
+        await logAudit(req, 'ATTENDANCE_EXPORTED', `Exported ${rows.length} attendance record(s) as CSV${exam_id ? ` (exam #${exam_id})` : ''}`);
         res.setHeader('Content-Type', 'text/csv; charset=utf-8');
         res.setHeader('Content-Disposition', 'attachment; filename="SeatingAttendanceReport.csv"');
         res.send(lines.join('\r\n'));
@@ -1708,10 +2364,11 @@ exports.exportSeatingPDF = (req, res) => {
     if (department) { sql += ' AND st.department = ?'; params.push(cleanStr(department).toUpperCase()); }
     sql += ' ORDER BY e.exam_date ASC, h.hall_name ASC, st.roll_no ASC';
 
-    db.all(sql, params, (err, rows) => {
+    db.all(sql, params, async (err, rows) => {
         if (err) return handleDbError(res, err, 'Failed to generate PDF');
         if (!rows || rows.length === 0) return res.status(404).send('No seating records found for the selected filters.');
 
+        await logAudit(req, 'ATTENDANCE_EXPORTED', `Exported ${rows.length} attendance record(s) as PDF${exam_id ? ` (exam #${exam_id})` : ''}`);
         const doc = new PDFDocument({ margin: 40, size: 'A4', layout: 'landscape' });
         res.setHeader('Content-Type', 'application/pdf');
         res.setHeader('Content-Disposition', 'attachment; filename="MasterChart.pdf"');
@@ -1796,6 +2453,7 @@ exports.exportHallTicketPDF = async (req, res) => {
         const s = rows[0];
         const qrToken = createQrToken(s.id, s.roll_no);
         const qrBuffer = await generateQrBuffer(qrToken);
+        await logAudit(req, 'HALL_TICKET_DOWNLOADED', `Downloaded Hall Ticket PDF for ${s.roll_no} (${s.name})`);
 
         const doc = new PDFDocument({ margin: 40, size: 'A4' });
         res.setHeader('Content-Type', 'application/pdf');
@@ -1994,6 +2652,7 @@ exports.bulkImportExams = async (req, res) => {
             );
         }
         await db.runAsync('COMMIT');
+        await logAudit(req, 'EXAMS_BULK_IMPORTED', `Bulk imported ${validToInsert.length} exam(s) (${errors.length} skipped)`);
 
         res.json({
             message: `Imported ${validToInsert.length} exam(s)${errors.length ? ` (${errors.length} row(s) skipped)` : ''}.`,
@@ -2110,6 +2769,7 @@ exports.bulkImportResults = async (req, res) => {
             );
         }
         await db.runAsync('COMMIT');
+        await logAudit(req, 'RESULTS_BULK_IMPORTED', `Bulk imported ${validRows.length} result(s) (${errors.length} skipped)`);
 
         res.json({
             message: `Imported ${validRows.length} result(s) with auto-grading${errors.length ? ` (${errors.length} row(s) skipped)` : ''}.`,
@@ -2164,27 +2824,45 @@ async function broadcastNoticeEmails(notice) {
     }
 }
 
-exports.getNotices = (req, res) => {
-    let sql = `
-        SELECT n.*, u.name AS author_name
-        FROM notices n
-        LEFT JOIN users u ON n.created_by = u.id
-        WHERE 1=1
-    `;
+exports.getNotices = async (req, res) => {
+    const fromJoinSql = 'FROM notices n LEFT JOIN users u ON n.created_by = u.id';
+    let whereSql = 'WHERE 1=1';
     const params = [];
 
     if (req.session.role === 'student') {
-        sql += " AND n.audience IN ('ALL', 'student')";
+        whereSql += " AND n.audience IN ('ALL', 'student')";
     } else if (req.session.role === 'invigilator') {
-        sql += " AND n.audience IN ('ALL', 'invigilator')";
+        whereSql += " AND n.audience IN ('ALL', 'invigilator')";
+    } else if (req.query.audience) {
+        whereSql += ' AND n.audience = ?';
+        params.push(cleanStr(req.query.audience));
     }
 
-    sql += ` ORDER BY CASE n.priority WHEN 'Urgent' THEN 1 WHEN 'Important' THEN 2 ELSE 3 END, n.created_at DESC, n.id DESC`;
+    if (req.query.priority) {
+        whereSql += ' AND n.priority = ?';
+        params.push(cleanStr(req.query.priority));
+    }
+    if (req.query.search) {
+        const like = `%${cleanStr(req.query.search).toLowerCase()}%`;
+        whereSql += ' AND (LOWER(n.title) LIKE ? OR LOWER(n.message) LIKE ?)';
+        params.push(like, like);
+    }
 
-    db.all(sql, params, (err, rows) => {
-        if (err) return handleDbError(res, err, 'Failed to fetch notices');
-        res.json(rows || []);
-    });
+    const orderSql = `ORDER BY CASE n.priority WHEN 'Urgent' THEN 1 WHEN 'Important' THEN 2 ELSE 3 END, n.created_at DESC, n.id DESC`;
+
+    try {
+        const result = await queryPaginatedList({
+            selectSql: `SELECT n.*, u.name AS author_name ${fromJoinSql}`,
+            countSql: `SELECT COUNT(*) AS total ${fromJoinSql}`,
+            whereSql,
+            orderSql,
+            params,
+            query: req.query
+        });
+        res.json(result);
+    } catch (err) {
+        handleDbError(res, err, 'Failed to fetch notices');
+    }
 };
 
 exports.addNotice = (req, res) => {
@@ -2207,18 +2885,19 @@ exports.addNotice = (req, res) => {
     db.run(
         'INSERT INTO notices (title, message, audience, priority, created_by) VALUES (?, ?, ?, ?, ?)',
         [title, message, audience, priority, req.session.userId],
-        function (err) {
+        async function (err) {
             if (err) return handleDbError(res, err, 'Failed to post notice');
             if (sendEmail) {
                 broadcastNoticeEmails({ title, message, audience, priority })
                     .catch((e) => console.error('Notice broadcast error:', e.message));
             }
+            await logAudit(req, 'NOTICE_CREATED', `Posted [${priority}] notice "${title}" (audience: ${audience})`);
             res.status(201).json({ id: this.lastID, message: 'Notice published successfully.' });
         }
     );
 };
 
-exports.updateNotice = (req, res) => {
+exports.updateNotice = async (req, res) => {
     const title = cleanStr(req.body.title);
     const message = cleanStr(req.body.message);
     const audience = cleanStr(req.body.audience || 'ALL');
@@ -2231,23 +2910,28 @@ exports.updateNotice = (req, res) => {
         return res.status(400).json({ error: 'Invalid audience or priority.' });
     }
 
-    db.run(
-        'UPDATE notices SET title = ?, message = ?, audience = ?, priority = ? WHERE id = ?',
-        [title, message, audience, priority, req.params.id],
-        function (err) {
-            if (err) return handleDbError(res, err, 'Failed to update notice');
-            if (this.changes === 0) return res.status(404).json({ error: 'Notice not found.' });
-            res.json({ message: 'Notice updated successfully.' });
-        }
-    );
+    try {
+        const result = await db.runAsync(
+            'UPDATE notices SET title = ?, message = ?, audience = ?, priority = ? WHERE id = ?',
+            [title, message, audience, priority, req.params.id]
+        );
+        if (result.changes === 0) return res.status(404).json({ error: 'Notice not found.' });
+        await logAudit(req, 'NOTICE_UPDATED', `Updated notice #${req.params.id}: "${title}"`);
+        res.json({ message: 'Notice updated successfully.' });
+    } catch (err) {
+        handleDbError(res, err, 'Failed to update notice');
+    }
 };
 
-exports.deleteNotice = (req, res) => {
-    db.run('DELETE FROM notices WHERE id = ?', [req.params.id], function (err) {
-        if (err) return handleDbError(res, err, 'Failed to delete notice');
-        if (this.changes === 0) return res.status(404).json({ error: 'Notice not found.' });
+exports.deleteNotice = async (req, res) => {
+    try {
+        const result = await db.runAsync('DELETE FROM notices WHERE id = ?', [req.params.id]);
+        if (result.changes === 0) return res.status(404).json({ error: 'Notice not found.' });
+        await logAudit(req, 'NOTICE_DELETED', `Deleted notice #${req.params.id}`);
         res.json({ message: 'Notice deleted successfully.' });
-    });
+    } catch (err) {
+        handleDbError(res, err, 'Failed to delete notice');
+    }
 };
 
 /* ===========================
@@ -2293,14 +2977,15 @@ exports.exportDutyOrderPDF = (req, res) => {
     }
     sql += ' ORDER BY e.exam_date ASC, e.start_time ASC, h.hall_name ASC';
 
-    db.all(sql, params, (err, rows) => {
+    db.all(sql, params, async (err, rows) => {
         if (err) return handleDbError(res, err, 'Failed to generate duty order PDF');
         if (!rows || rows.length === 0) {
             return res.status(404).send('No invigilation duty assignments found.');
         }
 
-        const doc = new PDFDocument({ margin: 40, size: 'A4' });
         const fileLabel = targetInvigId ? rows[0].username : 'All_Invigilators';
+        await logAudit(req, 'DUTY_ORDER_DOWNLOADED', `Downloaded Duty Order PDF (${fileLabel})`);
+        const doc = new PDFDocument({ margin: 40, size: 'A4' });
         res.setHeader('Content-Type', 'application/pdf');
         res.setHeader('Content-Disposition', `attachment; filename="DutyOrder_${fileLabel}.pdf"`);
         doc.pipe(res);
@@ -2504,6 +3189,7 @@ exports.requestDutySwap = async (req, res) => {
             'INSERT INTO duty_swaps (assignment_id, requester_id, suggested_invigilator_id, reason) VALUES (?, ?, ?, ?)',
             [assignmentId, assignment.invigilator_id, suggestedId, reason]
         );
+        await logAudit(req, 'DUTY_SWAP_REQUESTED', `Requested swap #${result.lastID} for assignment #${assignmentId}`);
         res.status(201).json({ id: result.lastID, message: 'Duty swap request submitted to Admin.' });
     } catch (err) {
         handleDbError(res, err, 'Failed to submit duty swap request');
@@ -2541,6 +3227,7 @@ exports.resolveDutySwap = async (req, res) => {
                 "UPDATE duty_swaps SET status = 'Rejected', admin_note = ?, resolved_at = CURRENT_TIMESTAMP WHERE id = ?",
                 [adminNote || 'Request declined by admin', swapId]
             );
+            await logAudit(req, 'DUTY_SWAP_REJECTED', `Rejected duty swap #${swapId} for ${swap.subject_name} (${swap.hall_name})`);
             return res.json({ message: 'Duty swap request rejected.' });
         }
 
@@ -2575,6 +3262,7 @@ exports.resolveDutySwap = async (req, res) => {
             [chosenId, adminNote || 'Approved and reassigned', swapId]
         );
         await db.runAsync('COMMIT');
+        await logAudit(req, 'DUTY_SWAP_APPROVED', `Approved duty swap #${swapId} and reassigned ${swap.subject_name} (${swap.hall_name}) to ${replacement.name || replacement.username}`);
 
         // Non-blocking notification to new invigilator
         sendInvigilatorNotifications([{
@@ -2653,6 +3341,7 @@ exports.qrCheckInAttendance = async (req, res) => {
         if (rawInput.startsWith(`${TOKEN_PREFIX}.`)) {
             const verification = verifyQrToken(rawInput);
             if (!verification.valid) {
+                await logAudit(req, 'QR_CHECKIN_FAILED', `Rejected QR scan: ${verification.error}`);
                 return res.status(400).json({ error: verification.error });
             }
             student = await db.getAsync(
@@ -2666,10 +3355,12 @@ exports.qrCheckInAttendance = async (req, res) => {
                 [rawInput.toUpperCase()]
             );
         } else {
+            await logAudit(req, 'QR_CHECKIN_FAILED', 'Rejected malformed QR token format');
             return res.status(400).json({ error: 'Invalid QR token format.' });
         }
 
         if (!student) {
+            await logAudit(req, 'QR_CHECKIN_FAILED', `Unmatched QR/Roll scan (${verifiedBy})`);
             return res.status(404).json({ error: 'No matching student found for this QR code / Roll Number.' });
         }
 
@@ -2730,6 +3421,9 @@ exports.qrCheckInAttendance = async (req, res) => {
             markedStatus = action === 'present' ? 'Present' : 'Absent';
             await db.runAsync('UPDATE seating SET attendance = ? WHERE id = ?', [markedStatus, activeSeating.seating_id]);
             activeSeating.attendance = markedStatus;
+            await logAudit(req, 'QR_CHECKIN', `${verifiedBy}: marked ${student.roll_no} as ${markedStatus} for ${activeSeating.subject_name} (${activeSeating.seat_number})`);
+        } else {
+            await logAudit(req, 'QR_CHECKIN', `${verifiedBy}: verified ${student.roll_no} for ${activeSeating.subject_name} (${activeSeating.seat_number})`);
         }
 
         res.json({
@@ -2898,5 +3592,62 @@ exports.getAnalytics = async (req, res) => {
         });
     } catch (err) {
         handleDbError(res, err, 'Failed to compute analytics');
+    }
+};
+
+
+/* ===========================
+   PHASE 4: AUDIT LOGS (Read-Only Admin Viewer)
+   =========================== */
+
+exports.getAuditLogs = async (req, res) => {
+    const search = cleanStr(req.query.search).toLowerCase();
+    const role = cleanStr(req.query.role);
+    const action = cleanStr(req.query.action).toUpperCase();
+
+    let whereSql = 'WHERE 1=1';
+    const params = [];
+
+    if (role) {
+        whereSql += ' AND LOWER(role) = ?';
+        params.push(role.toLowerCase());
+    }
+    if (action) {
+        whereSql += ' AND UPPER(action) = ?';
+        params.push(action);
+    }
+    if (search) {
+        const like = `%${search}%`;
+        whereSql += ' AND (LOWER(user_identifier) LIKE ? OR LOWER(action) LIKE ? OR LOWER(description) LIKE ? OR LOWER(role) LIKE ?)';
+        params.push(like, like, like, like);
+    }
+
+    try {
+        const pg = getPaginationParams({ ...req.query, paginated: '1' });
+        const [countRow, rows, actionRows] = await Promise.all([
+            db.getAsync(`SELECT COUNT(*) AS total FROM audit_logs ${whereSql}`, params),
+            db.allAsync(
+                `SELECT id, user_id, user_identifier, role, action, description, ip_address, created_at
+                 FROM audit_logs ${whereSql}
+                 ORDER BY id DESC
+                 LIMIT ? OFFSET ?`,
+                [...params, pg.limit, pg.offset]
+            ),
+            db.allAsync('SELECT DISTINCT action FROM audit_logs ORDER BY action ASC')
+        ]);
+
+        const total = Number(countRow?.total || 0);
+        res.json({
+            data: rows,
+            actions: actionRows.map((r) => r.action),
+            pagination: {
+                page: pg.page,
+                limit: pg.limit,
+                total,
+                totalPages: Math.max(1, Math.ceil(total / pg.limit))
+            }
+        });
+    } catch (err) {
+        handleDbError(res, err, 'Failed to fetch audit logs');
     }
 };
