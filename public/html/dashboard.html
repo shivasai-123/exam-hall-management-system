@@ -59,6 +59,7 @@
                     <div class="stat-card stat-success"><div class="stat-label">Halls / Capacity</div><div class="stat-value" id="stat-halls">-</div></div>
                     <div class="stat-card"><div class="stat-label">Invigilators</div><div class="stat-value" id="stat-invigilators">-</div></div>
                     <div class="stat-card stat-info"><div class="stat-label">Seated Rows</div><div class="stat-value" id="stat-seating">-</div></div>
+                    <div class="stat-card stat-success" style="cursor:pointer;" onclick="navigate('generate-seating')" title="View Live Hall Check-Ins"><div class="stat-label">Duty Check-Ins</div><div class="stat-value" id="stat-duty-checkins">-</div></div>
                     <div class="stat-card stat-warning"><div class="stat-label">Pending Queries</div><div class="stat-value" id="stat-queries">-</div></div>
                     <div class="stat-card stat-danger"><div class="stat-label">Pending Swaps</div><div class="stat-value" id="stat-swaps">-</div></div>
                     <div class="stat-card"><div class="stat-label">Notices</div><div class="stat-value" id="stat-notices">-</div></div>
@@ -250,8 +251,14 @@
             <div id="invigilator-view" style="display: none;">
                 <div id="invig-duty-banner" class="student-hero" style="padding: 1.5rem; display:none; flex-direction:column; align-items:stretch;">
                     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:0.5rem;">
-                        <p style="font-size: 0.85rem; font-weight: 700; text-transform: uppercase; margin: 0; opacity: 0.9; color:#ffffff;">My Assigned Duties</p>
-                        <a href="/api/export-duty-order" target="_blank" class="btn btn-secondary btn-sm" style="font-weight:700;">📥 Download Duty Order PDF</a>
+                        <div style="display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap;">
+                            <p style="font-size: 0.85rem; font-weight: 700; text-transform: uppercase; margin: 0; opacity: 0.9; color:#ffffff;">My Assigned Duties &amp; Live Hall Check-In</p>
+                            <span id="invig-duty-progress" class="duty-badge-reported" style="margin-left:0;"></span>
+                        </div>
+                        <div class="toolbar">
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="loadInvigAssignments()">Refresh Duties</button>
+                            <a href="/api/export-duty-order" target="_blank" class="btn btn-secondary btn-sm" style="font-weight:700;">📥 Download Duty Order PDF</a>
+                        </div>
                     </div>
                     <div id="duty-list"></div>
                 </div>
@@ -659,18 +666,30 @@
                 </div>
             </div>
 
-            <div class="card mt-4">
+            <div id="admin-assignments-card" class="card mt-4">
                 <div class="section-header">
-                    <h3 style="margin:0;">Saved Invigilator Assignments</h3>
-                    <a href="/api/export-duty-order" target="_blank" class="btn btn-secondary btn-sm">📥 Download All Duty Orders PDF</a>
+                    <div>
+                        <h3 style="margin:0;">Live Invigilator Hall Check-Ins &amp; Assignments</h3>
+                        <p class="text-muted" style="font-size:0.82rem;margin:0.2rem 0 0;">Auto-refreshes every 15 seconds while open so you can spot unreported halls immediately.</p>
+                    </div>
+                    <div class="toolbar">
+                        <select id="admin-checkin-filter" class="form-control toolbar-select" onchange="loadAdminAssignments()">
+                            <option value="">All Status</option>
+                            <option value="Pending">Pending Check-In</option>
+                            <option value="Reported">Reported</option>
+                        </select>
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="loadAdminAssignments()">Refresh</button>
+                        <a href="/api/export-duty-order" target="_blank" class="btn btn-secondary btn-sm">📥 Download All Duty Orders PDF</a>
+                    </div>
                 </div>
+                <div id="admin-checkin-summary" class="toolbar mb-3"></div>
                 <div class="table-container">
                     <table>
                         <thead>
-                            <tr><th>Date</th><th>Exam</th><th>Hall</th><th>Invigilator</th><th>Department</th></tr>
+                            <tr><th>Date &amp; Time</th><th>Exam</th><th>Hall</th><th>Invigilator</th><th>Dept</th><th>Check-In Status</th><th>Reported Time / Note</th><th>Action</th></tr>
                         </thead>
                         <tbody id="assignments-table-body">
-                            <tr><td colspan="5" class="text-center text-muted">No assignments yet.</td></tr>
+                            <tr><td colspan="8" class="text-center text-muted">No assignments yet.</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -902,12 +921,12 @@
                     <div class="form-group">
                         <label class="form-label">Accent Color Palette</label>
                         <div class="accent-swatch-grid" id="pref-accent-group">
-                            <button type="button" class="accent-swatch" data-pref-accent="navy" onclick="previewPreference('accent_color', 'navy')"><span class="accent-dot" style="background:#1e3a8a;"></span>Navy</button>
-                            <button type="button" class="accent-swatch" data-pref-accent="indigo" onclick="previewPreference('accent_color', 'indigo')"><span class="accent-dot" style="background:#4338ca;"></span>Indigo</button>
                             <button type="button" class="accent-swatch" data-pref-accent="emerald" onclick="previewPreference('accent_color', 'emerald')"><span class="accent-dot" style="background:#047857;"></span>Emerald</button>
-                            <button type="button" class="accent-swatch" data-pref-accent="teal" onclick="previewPreference('accent_color', 'teal')"><span class="accent-dot" style="background:#0e7490;"></span>Teal</button>
+                            <button type="button" class="accent-swatch" data-pref-accent="teal" onclick="previewPreference('accent_color', 'teal')"><span class="accent-dot" style="background:#0f766e;"></span>Teal</button>
+                            <button type="button" class="accent-swatch" data-pref-accent="violet" onclick="previewPreference('accent_color', 'violet')"><span class="accent-dot" style="background:#6d28d9;"></span>Violet</button>
                             <button type="button" class="accent-swatch" data-pref-accent="crimson" onclick="previewPreference('accent_color', 'crimson')"><span class="accent-dot" style="background:#be123c;"></span>Crimson</button>
                             <button type="button" class="accent-swatch" data-pref-accent="amber" onclick="previewPreference('accent_color', 'amber')"><span class="accent-dot" style="background:#b45309;"></span>Amber</button>
+                            <button type="button" class="accent-swatch" data-pref-accent="terracotta" onclick="previewPreference('accent_color', 'terracotta')"><span class="accent-dot" style="background:#c2410c;"></span>Terracotta</button>
                         </div>
                     </div>
 
@@ -1177,6 +1196,25 @@
         function openModal(id) { document.getElementById(id).style.display = 'block'; }
         function closeModal(id) { document.getElementById(id).style.display = 'none'; }
 
+        let adminCheckinPollTimer = null;
+
+        function stopAdminCheckinPolling() {
+            if (adminCheckinPollTimer) {
+                clearInterval(adminCheckinPollTimer);
+                adminCheckinPollTimer = null;
+            }
+        }
+
+        function startAdminCheckinPolling() {
+            stopAdminCheckinPolling();
+            adminCheckinPollTimer = setInterval(() => {
+                const sec = document.getElementById('section-generate-seating');
+                if (sec && sec.classList.contains('active-section') && currentSession && currentSession.role === 'admin') {
+                    loadAdminAssignments();
+                }
+            }, 15000);
+        }
+
         function navigate(sectionId, updateHash = true) {
             const adminOnly = ['manage-exams', 'manage-halls', 'manage-students', 'manage-invigilators', 'generate-seating', 'reports', 'manage-results', 'help-desk-admin', 'manage-notices', 'duty-swaps', 'analytics', 'audit-logs'];
             if (adminOnly.includes(sectionId) && currentSession && currentSession.role !== 'admin') {
@@ -1185,6 +1223,9 @@
 
             if (sectionId !== 'dashboard' && typeof stopQrCamera === 'function') {
                 stopQrCamera();
+            }
+            if (sectionId !== 'generate-seating') {
+                stopAdminCheckinPolling();
             }
 
             document.querySelectorAll('.section-container').forEach(el => el.classList.remove('active-section'));
@@ -1200,6 +1241,9 @@
                 loadAdminStats();
             } else if (sectionId !== 'dashboard') {
                 loadSectionData(sectionId);
+                if (sectionId === 'generate-seating' && currentSession && currentSession.role === 'admin') {
+                    startAdminCheckinPolling();
+                }
             }
         }
 
@@ -1267,6 +1311,7 @@
             document.getElementById('stat-halls').textContent = `${stats.halls} (${stats.total_capacity})`;
             document.getElementById('stat-invigilators').textContent = stats.invigilators;
             document.getElementById('stat-seating').textContent = stats.seating_allocations;
+            document.getElementById('stat-duty-checkins').textContent = `${stats.reported_duties ?? 0} / ${stats.total_duties ?? 0}`;
             document.getElementById('stat-queries').textContent = stats.pending_queries;
             document.getElementById('stat-swaps').textContent = stats.pending_swaps ?? 0;
             document.getElementById('stat-notices').textContent = stats.active_notices ?? 0;
@@ -1469,7 +1514,7 @@
             } else if (section === 'generate-seating') {
                 const selectEl = document.getElementById('seating-exam-select');
                 const previousExamId = selectEl.value;
-                const [exams, assignments] = await Promise.all([apiCall('/api/exams'), apiCall('/api/assignments')]);
+                const exams = await apiCall('/api/exams');
                 if (!exams.error) {
                     selectEl.innerHTML = '<option value="">-- Select Exam --</option>' +
                         exams.map(e => `<option value="${e.id}">${escapeHtml(e.subject_name)} (${escapeHtml(e.exam_date)} ${escapeHtml(e.start_time)}–${escapeHtml(e.end_time)})</option>`).join('');
@@ -1478,17 +1523,7 @@
                         loadExamReadiness();
                     }
                 }
-                if (!assignments.error) {
-                    document.getElementById('assignments-table-body').innerHTML = assignments.length ? assignments.map(a => `
-                        <tr>
-                            <td>${escapeHtml(a.exam_date)}</td>
-                            <td>${escapeHtml(a.subject_name)}</td>
-                            <td>${escapeHtml(a.hall_name)}</td>
-                            <td>${escapeHtml(a.invigilator_name || a.invigilator_username)}</td>
-                            <td>${escapeHtml(a.invigilator_dept || '-')}</td>
-                        </tr>
-                    `).join('') : '<tr><td colspan="5" class="text-center text-muted">No assignments saved yet. Generate seating to create assignments.</td></tr>';
-                }
+                await loadAdminAssignments();
             } else if (section === 'reports') {
                 const exams = await apiCall('/api/exams');
                 if (!exams.error && Array.isArray(exams)) {
@@ -1897,16 +1932,16 @@
 
         // --- PHASE 1: BRANCH COLORS, READINESS, SEATING & VISUAL SEAT GRID ---
         const BRANCH_PALETTE = {
-            CSE: { bg: '#eff6ff', border: '#93c5fd', pill: '#2563eb' },
-            ECE: { bg: '#ecfdf5', border: '#6ee7b7', pill: '#059669' },
+            CSE: { bg: '#ecfdf5', border: '#6ee7b7', pill: '#047857' },
+            ECE: { bg: '#fff7ed', border: '#fdba74', pill: '#c2410c' },
             EEE: { bg: '#fffbeb', border: '#fcd34d', pill: '#d97706' },
             MECH: { bg: '#faf5ff', border: '#d8b4fe', pill: '#7c3aed' },
             CIVIL: { bg: '#fff1f2', border: '#fda4af', pill: '#e11d48' },
-            CSM: { bg: '#ecfeff', border: '#67e8f9', pill: '#0891b2' },
-            CSD: { bg: '#eef2ff', border: '#a5b4fc', pill: '#4f46e5' },
-            'CSE-IOT': { bg: '#f0fdfa', border: '#5eead4', pill: '#0d9488' },
+            CSM: { bg: '#f0fdfa', border: '#5eead4', pill: '#0f766e' },
+            CSD: { bg: '#fdf4ff', border: '#f0abfc', pill: '#a21caf' },
+            'CSE-IOT': { bg: '#f7fee7', border: '#bef264', pill: '#4d7c0f' },
             IT: { bg: '#fefce8', border: '#fde047', pill: '#ca8a04' },
-            AERO: { bg: '#f1f5f9', border: '#94a3b8', pill: '#475569' }
+            AERO: { bg: '#f4f4f5', border: '#a1a1aa', pill: '#52525b' }
         };
 
         function getBranchColor(dept) {
@@ -2173,24 +2208,109 @@
             }
         }
 
+        async function loadAdminAssignments() {
+            const statusFilter = document.getElementById('admin-checkin-filter')?.value || '';
+            const allAssignments = await apiCall('/api/assignments');
+            if (allAssignments.error) return;
+
+            const total = allAssignments.length;
+            const reportedCount = allAssignments.filter(a => a.checkin_status === 'Reported').length;
+            const pendingCount = total - reportedCount;
+            const sumBox = document.getElementById('admin-checkin-summary');
+            if (sumBox) {
+                sumBox.innerHTML = `
+                    <span class="badge-neutral">Total Duties: ${total}</span>
+                    <span class="badge-success">Reported: ${reportedCount}</span>
+                    <span class="${pendingCount > 0 ? 'badge-warning' : 'badge-neutral'}">Pending: ${pendingCount}</span>
+                `;
+            }
+
+            const filtered = statusFilter
+                ? allAssignments.filter(a => (a.checkin_status || 'Pending') === statusFilter)
+                : allAssignments;
+
+            document.getElementById('assignments-table-body').innerHTML = filtered.length ? filtered.map(a => {
+                const reported = a.checkin_status === 'Reported';
+                const statusBadge = reported
+                    ? '<span class="badge-success">Reported</span>'
+                    : '<span class="badge-warning">Pending</span>';
+                const timeNote = reported
+                    ? `${escapeHtml((a.checked_in_at || '').slice(0, 16).replace('T', ' '))}${a.checkin_note ? `<div class="text-muted" style="font-size:0.78rem;">${escapeHtml(a.checkin_note)}</div>` : ''}`
+                    : '<span class="text-muted">Not reported yet</span>';
+                const actionBtn = reported
+                    ? `<button type="button" class="btn btn-secondary btn-sm" onclick="adminToggleDutyCheckin(${a.id}, 'Pending')">Reset</button>`
+                    : `<button type="button" class="btn btn-primary btn-sm" onclick="adminToggleDutyCheckin(${a.id}, 'Reported')">Mark Reported</button>`;
+
+                return `
+                    <tr>
+                        <td style="white-space:nowrap;">${escapeHtml(a.exam_date)}<div class="text-muted" style="font-size:0.78rem;">${escapeHtml(a.start_time)}–${escapeHtml(a.end_time)}</div></td>
+                        <td>${escapeHtml(a.subject_name)}</td>
+                        <td><strong>${escapeHtml(a.hall_name)}</strong> <span class="text-muted" style="font-size:0.78rem;">(${Number(a.student_count || 0)} seated)</span></td>
+                        <td>${escapeHtml(a.invigilator_name || a.invigilator_username)}</td>
+                        <td>${escapeHtml(a.invigilator_dept || '-')}</td>
+                        <td>${statusBadge}</td>
+                        <td>${timeNote}</td>
+                        <td>${actionBtn}</td>
+                    </tr>
+                `;
+            }).join('') : '<tr><td colspan="8" class="text-center text-muted">No assignments match the selected filter.</td></tr>';
+        }
+
+        async function adminToggleDutyCheckin(assignmentId, status) {
+            const res = await apiCall(`/api/assignments/${assignmentId}/checkin`, 'POST', { status });
+            if (res.error) return showToast(res.error, 'error');
+            showToast(res.message, 'success', 2200);
+            loadAdminAssignments();
+            loadAdminStats();
+        }
+
         async function loadInvigAssignments() {
             const assignments = await apiCall('/api/assignments');
             const banner = document.getElementById('invig-duty-banner');
+            const progressEl = document.getElementById('invig-duty-progress');
             if (!assignments.error && assignments.length > 0) {
                 window.cachedData.assignments = assignments;
                 banner.style.display = 'flex';
-                document.getElementById('duty-list').innerHTML = assignments.map(a => `
-                    <div class="duty-item-row">
-                        <div>
-                            <strong>${escapeHtml(a.hall_name)}</strong> — ${escapeHtml(a.subject_name)}
-                            (${escapeHtml(a.exam_date)}, ${escapeHtml(a.start_time)}–${escapeHtml(a.end_time)})
+                const reportedCount = assignments.filter(a => a.checkin_status === 'Reported').length;
+                if (progressEl) {
+                    progressEl.textContent = `${reportedCount}/${assignments.length} Reported`;
+                }
+                document.getElementById('duty-list').innerHTML = assignments.map(a => {
+                    const reported = a.checkin_status === 'Reported';
+                    const timeStr = a.checked_in_at ? (a.checked_in_at || '').slice(0, 16).replace('T', ' ') : '';
+                    return `
+                        <div class="duty-item-row">
+                            <div class="duty-meta-wrap">
+                                <strong>${escapeHtml(a.hall_name)}</strong> — ${escapeHtml(a.subject_name)}
+                                (${escapeHtml(a.exam_date)}, ${escapeHtml(a.start_time)}–${escapeHtml(a.end_time)})
+                                <span style="font-size:0.8rem;opacity:0.9;">&bull; ${Number(a.student_count || 0)} student(s)</span>
+                                ${reported
+                                    ? `<span class="duty-badge-reported">✅ Reported${timeStr ? ` • ${escapeHtml(timeStr)}` : ''}</span>`
+                                    : `<span class="duty-badge-pending">⏳ Awaiting Check-In</span>`}
+                                ${reported && a.checkin_note ? `<div style="font-size:0.78rem;opacity:0.9;margin-top:0.2rem;">Note: ${escapeHtml(a.checkin_note)}</div>` : ''}
+                            </div>
+                            <div class="duty-actions">
+                                ${reported
+                                    ? `<button type="button" class="btn btn-secondary btn-sm" onclick="reportForDuty(${a.id}, 'Pending')">Undo Check-In</button>`
+                                    : `<input type="text" id="duty-note-${a.id}" class="form-control duty-note-input" placeholder="Optional hall note...">
+                                       <button type="button" class="btn btn-secondary btn-sm" style="font-weight:700;" onclick="reportForDuty(${a.id}, 'Reported')">📍 Report for Duty</button>`}
+                                <button type="button" class="btn btn-secondary btn-sm" onclick="openSwapRequestModal(${a.id})">Request Swap</button>
+                            </div>
                         </div>
-                        <button class="btn btn-secondary btn-sm" onclick="openSwapRequestModal(${a.id})">Request Swap</button>
-                    </div>
-                `).join('');
+                    `;
+                }).join('');
             } else {
                 banner.style.display = 'none';
             }
+        }
+
+        async function reportForDuty(assignmentId, status = 'Reported') {
+            const noteEl = document.getElementById(`duty-note-${assignmentId}`);
+            const note = status === 'Reported' && noteEl ? noteEl.value.trim() : '';
+            const res = await apiCall(`/api/assignments/${assignmentId}/checkin`, 'POST', { status, note });
+            if (res.error) return showToast(res.error, 'error');
+            showToast(res.message, 'success', 2600);
+            loadInvigAssignments();
         }
 
         // --- PHASE 2: NOTICES & DUTY SWAPS ---
@@ -2812,9 +2932,9 @@
             }
 
             const dark = isDarkMode();
-            const tickColor = dark ? '#cbd5e1' : '#475569';
-            const gridColor = dark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(15, 23, 42, 0.08)';
-            const legendColor = dark ? '#e2e8f0' : '#1e293b';
+            const tickColor = dark ? '#d1d5db' : '#4b5563';
+            const gridColor = dark ? 'rgba(156, 163, 175, 0.16)' : 'rgba(17, 24, 39, 0.08)';
+            const legendColor = dark ? '#e5e7eb' : '#1f2937';
 
             // 1. Attendance by Exam (Stacked Bar)
             destroyChart('att');
@@ -2826,7 +2946,7 @@
                     datasets: [
                         { label: 'Present', data: data.attendance_by_exam.map(e => e.present), backgroundColor: '#10b981' },
                         { label: 'Absent', data: data.attendance_by_exam.map(e => e.absent), backgroundColor: '#ef4444' },
-                        { label: 'Pending', data: data.attendance_by_exam.map(e => e.not_marked), backgroundColor: '#94a3b8' }
+                        { label: 'Pending', data: data.attendance_by_exam.map(e => e.not_marked), backgroundColor: '#9ca3af' }
                     ]
                 },
                 options: {
@@ -2848,8 +2968,8 @@
                 data: {
                     labels: data.hall_utilization.map(h => h.hall_name),
                     datasets: [
-                        { label: 'Capacity', data: data.hall_utilization.map(h => h.capacity), backgroundColor: dark ? '#475569' : '#cbd5e1' },
-                        { label: 'Peak Seated', data: data.hall_utilization.map(h => h.max_seated), backgroundColor: typeof getActiveAccentColor === 'function' ? getActiveAccentColor() : '#2563eb' }
+                        { label: 'Capacity', data: data.hall_utilization.map(h => h.capacity), backgroundColor: dark ? '#3f4a44' : '#d4dbd7' },
+                        { label: 'Peak Seated', data: data.hall_utilization.map(h => h.max_seated), backgroundColor: typeof getActiveAccentColor === 'function' ? getActiveAccentColor() : '#047857' }
                     ]
                 },
                 options: {
@@ -2873,7 +2993,7 @@
                     datasets: [{
                         label: 'Students',
                         data: data.grade_distribution.map(g => g.count),
-                        backgroundColor: ['#059669', '#10b981', '#2563eb', '#3b82f6', '#f59e0b', '#fb923c', '#ef4444']
+                        backgroundColor: ['#047857', '#10b981', '#0f766e', '#7c3aed', '#f59e0b', '#fb923c', '#ef4444']
                     }]
                 },
                 options: {
@@ -2896,7 +3016,7 @@
                     labels: data.department_breakdown.map(d => d.department),
                     datasets: [{
                         data: data.department_breakdown.map(d => d.student_count),
-                        backgroundColor: ['#1e3a8a', '#059669', '#d97706', '#7c3aed', '#e11d48', '#0891b2', '#4f46e5', '#64748b']
+                        backgroundColor: ['#047857', '#0f766e', '#7c3aed', '#d97706', '#e11d48', '#c2410c', '#a21caf', '#52525b']
                     }]
                 },
                 options: {
@@ -2947,7 +3067,7 @@
                 btn.classList.toggle('active', btn.getAttribute('data-pref-theme') === (p.theme_mode || 'light'));
             });
             document.querySelectorAll('[data-pref-accent]').forEach((btn) => {
-                btn.classList.toggle('active', btn.getAttribute('data-pref-accent') === (p.accent_color || 'navy'));
+                btn.classList.toggle('active', btn.getAttribute('data-pref-accent') === (p.accent_color || 'emerald'));
             });
             document.querySelectorAll('[data-pref-density]').forEach((btn) => {
                 btn.classList.toggle('active', btn.getAttribute('data-pref-density') === (p.ui_density || 'comfortable'));

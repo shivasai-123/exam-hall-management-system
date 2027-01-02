@@ -40,7 +40,7 @@ const uploadsRoot = path.resolve(__dirname, '../public/uploads');
 
 const DEFAULT_USER_PREFERENCES = Object.freeze({
     theme_mode: 'light',
-    accent_color: 'navy',
+    accent_color: 'emerald',
     ui_density: 'comfortable',
     font_scale: 'medium',
     reduced_motion: false,
@@ -52,7 +52,7 @@ const DEFAULT_USER_PREFERENCES = Object.freeze({
     show_dashboard_notices: true
 });
 
-const ALLOWED_ACCENTS = ['navy', 'indigo', 'emerald', 'teal', 'crimson', 'amber'];
+const ALLOWED_ACCENTS = ['emerald', 'teal', 'violet', 'crimson', 'amber', 'terracotta'];
 const ALLOWED_SECTIONS_BY_ROLE = {
     admin: [
         'dashboard', 'manage-exams', 'manage-halls', 'manage-students', 'manage-invigilators',
@@ -494,6 +494,8 @@ exports.getPreferences = async (req, res) => {
         if (row && row.preferences_json) {
             try { stored = JSON.parse(row.preferences_json); } catch (_) { stored = {}; }
         }
+        if (stored.accent_color === 'navy') stored.accent_color = 'emerald';
+        else if (stored.accent_color === 'indigo') stored.accent_color = 'violet';
         const { preferences } = sanitizeUserPreferences(stored, DEFAULT_USER_PREFERENCES, req.session.role);
         res.json({
             preferences,
@@ -515,6 +517,8 @@ exports.updatePreferences = async (req, res) => {
         if (row && row.preferences_json) {
             try { current = JSON.parse(row.preferences_json); } catch (_) { current = {}; }
         }
+        if (current.accent_color === 'navy') current.accent_color = 'emerald';
+        else if (current.accent_color === 'indigo') current.accent_color = 'violet';
         const currentClean = sanitizeUserPreferences(current, DEFAULT_USER_PREFERENCES, req.session.role).preferences;
         const { preferences, error } = sanitizeUserPreferences(req.body, currentClean, req.session.role);
         if (error) return res.status(400).json({ error });
@@ -640,11 +644,11 @@ async function sendOtpEmail(email, name, otp, expiryMinutes) {
         to: email,
         subject: 'EHMS Password Reset OTP',
         html: `<div style="font-family: Arial, sans-serif; line-height: 1.6; color: #1f2937; max-width: 560px;">
-            <h2 style="color: #1e3a8a; margin-bottom: 8px;">Password Reset Verification</h2>
+            <h2 style="color: #047857; margin-bottom: 8px;">Password Reset Verification</h2>
             <p>Dear <strong>${escapeHtml(name || 'User')}</strong>,</p>
             <p>Use the 6-digit One-Time Password (OTP) below to reset your Exam Hall Management System password:</p>
             <div style="background:#f1f5f9;border:1px solid #cbd5e1;border-radius:10px;padding:16px;text-align:center;margin:16px 0;">
-                <span style="font-size:28px;font-weight:bold;letter-spacing:6px;color:#1e3a8a;">${escapeHtml(otp)}</span>
+                <span style="font-size:28px;font-weight:bold;letter-spacing:6px;color:#047857;">${escapeHtml(otp)}</span>
             </div>
             <p>This OTP expires in <strong>${expiryMinutes} minutes</strong> and can only be used once. If you did not request a password reset, you can safely ignore this email.</p>
         </div>`
@@ -818,7 +822,7 @@ exports.resetPassword = async (req, res) => {
 
 exports.getStats = async (req, res) => {
     try {
-        const [students, exams, halls, invigilators, seating, pendingQueries, results, notices, pendingSwaps] = await Promise.all([
+        const [students, exams, halls, invigilators, seating, pendingQueries, results, notices, pendingSwaps, dutyCheckins] = await Promise.all([
             db.getAsync('SELECT COUNT(*) AS count FROM students'),
             db.getAsync('SELECT COUNT(*) AS count FROM exams'),
             db.getAsync('SELECT COUNT(*) AS count, COALESCE(SUM(capacity), 0) AS total_capacity FROM halls'),
@@ -827,7 +831,8 @@ exports.getStats = async (req, res) => {
             db.getAsync("SELECT COUNT(*) AS count FROM queries WHERE status = 'Pending'"),
             db.getAsync('SELECT COUNT(*) AS count FROM results'),
             db.getAsync('SELECT COUNT(*) AS count FROM notices'),
-            db.getAsync("SELECT COUNT(*) AS count FROM duty_swaps WHERE status = 'Pending'")
+            db.getAsync("SELECT COUNT(*) AS count FROM duty_swaps WHERE status = 'Pending'"),
+            db.getAsync("SELECT COUNT(*) AS total_duties, SUM(CASE WHEN COALESCE(checkin_status, 'Pending') = 'Reported' THEN 1 ELSE 0 END) AS reported_duties FROM assignments")
         ]);
 
         res.json({
@@ -840,7 +845,9 @@ exports.getStats = async (req, res) => {
             pending_queries: pendingQueries.count,
             results: results.count,
             active_notices: notices.count,
-            pending_swaps: pendingSwaps.count
+            pending_swaps: pendingSwaps.count,
+            total_duties: Number(dutyCheckins?.total_duties || 0),
+            reported_duties: Number(dutyCheckins?.reported_duties || 0)
         });
     } catch (err) {
         handleDbError(res, err, 'Failed to load dashboard stats');
@@ -1522,9 +1529,13 @@ exports.deleteInvigilator = async (req, res) => {
 exports.getAssignments = (req, res) => {
     let sql = `
         SELECT a.id, a.exam_id, a.hall_id, a.invigilator_id,
+               COALESCE(a.checkin_status, 'Pending') AS checkin_status,
+               a.checked_in_at,
+               COALESCE(a.checkin_note, '') AS checkin_note,
                e.subject_code, e.subject_name, e.exam_date, e.start_time, e.end_time,
                h.hall_name, h.location, h.capacity,
-               u.name AS invigilator_name, u.username AS invigilator_username, u.department AS invigilator_dept
+               u.name AS invigilator_name, u.username AS invigilator_username, u.department AS invigilator_dept,
+               (SELECT COUNT(*) FROM seating s WHERE s.exam_id = a.exam_id AND s.hall_id = a.hall_id) AS student_count
         FROM assignments a
         JOIN exams e ON a.exam_id = e.id
         JOIN halls h ON a.hall_id = h.id
@@ -1540,12 +1551,92 @@ exports.getAssignments = (req, res) => {
         sql += ' AND a.exam_id = ?';
         params.push(req.query.exam_id);
     }
+    if (req.query.checkin_status) {
+        const filterStatus = cleanStr(req.query.checkin_status);
+        if (['Pending', 'Reported'].includes(filterStatus)) {
+            sql += " AND COALESCE(a.checkin_status, 'Pending') = ?";
+            params.push(filterStatus);
+        }
+    }
     sql += ' ORDER BY e.exam_date ASC, e.start_time ASC, h.hall_name ASC';
 
     db.all(sql, params, (err, rows) => {
         if (err) return handleDbError(res, err, 'Failed to fetch assignments');
         res.json(rows);
     });
+};
+
+exports.checkInAssignment = async (req, res) => {
+    const assignmentId = Number(req.params.id);
+    const requestedStatus = cleanStr(req.body.status || 'Reported');
+    const note = cleanStr(req.body.note).slice(0, 200);
+
+    if (!isPositiveInt(assignmentId)) {
+        return res.status(400).json({ error: 'Valid assignment ID is required.' });
+    }
+    if (!['Reported', 'Pending'].includes(requestedStatus)) {
+        return res.status(400).json({ error: 'Status must be Reported or Pending.' });
+    }
+
+    try {
+        const assignment = await db.getAsync(
+            `SELECT a.*, e.subject_name, e.exam_date, e.start_time, e.end_time,
+                    h.hall_name, u.name AS invig_name, u.username AS invig_username
+             FROM assignments a
+             JOIN exams e ON a.exam_id = e.id
+             JOIN halls h ON a.hall_id = h.id
+             JOIN users u ON a.invigilator_id = u.id
+             WHERE a.id = ?`,
+            [assignmentId]
+        );
+        if (!assignment) {
+            return res.status(404).json({ error: 'Duty assignment not found.' });
+        }
+
+        if (req.session.role === 'invigilator' && Number(assignment.invigilator_id) !== Number(req.session.userId)) {
+            return res.status(403).json({ error: 'You can only check in for your own assigned duties.' });
+        }
+
+        if (requestedStatus === 'Reported') {
+            await db.runAsync(
+                "UPDATE assignments SET checkin_status = 'Reported', checked_in_at = CURRENT_TIMESTAMP, checkin_note = ? WHERE id = ?",
+                [note, assignmentId]
+            );
+            await logAudit(
+                req,
+                'INVIGILATOR_CHECKIN',
+                `Reported for duty at ${assignment.hall_name} — ${assignment.subject_name} (${assignment.exam_date})${note ? ` [${note}]` : ''}`
+            );
+        } else {
+            await db.runAsync(
+                "UPDATE assignments SET checkin_status = 'Pending', checked_in_at = NULL, checkin_note = '' WHERE id = ?",
+                [assignmentId]
+            );
+            await logAudit(
+                req,
+                'INVIGILATOR_CHECKIN_RESET',
+                `Reset hall check-in for ${assignment.invig_name || assignment.invig_username} at ${assignment.hall_name} (${assignment.subject_name})`
+            );
+        }
+
+        const updated = await db.getAsync(
+            `SELECT id, exam_id, hall_id, invigilator_id,
+                    COALESCE(checkin_status, 'Pending') AS checkin_status,
+                    checked_in_at,
+                    COALESCE(checkin_note, '') AS checkin_note
+             FROM assignments WHERE id = ?`,
+            [assignmentId]
+        );
+
+        res.json({
+            message: requestedStatus === 'Reported'
+                ? `Checked in for ${assignment.hall_name} (${assignment.subject_name}).`
+                : `Check-in status reset to Pending for ${assignment.hall_name}.`,
+            assignment: updated
+        });
+    } catch (err) {
+        handleDbError(res, err, 'Failed to update duty check-in status');
+    }
 };
 
 /* ===========================
@@ -1972,7 +2063,7 @@ async function sendEmailNotifications(entries, subjectLine = 'Exam Hall Ticket R
                 to: e.student_email,
                 subject: subjectLine,
                 html: `<div style="font-family: Arial, sans-serif; line-height: 1.7; color: #1f2937; max-width: 600px;">
-                    <h2 style="color:#1e3a8a; margin-bottom:8px;">Exam Seating Details</h2>
+                    <h2 style="color:#047857; margin-bottom:8px;">Exam Seating Details</h2>
                     <p>Dear <strong>${escapeHtml(e.student_name || 'Candidate')}</strong>,</p>
                     <p><strong>Exam Subject:</strong> ${escapeHtml(e.subject_name)}<br>
                     <strong>Exam Date:</strong> ${escapeHtml(e.exam_date)}<br>
@@ -1982,7 +2073,7 @@ async function sendEmailNotifications(entries, subjectLine = 'Exam Hall Ticket R
                     <strong>Invigilator:</strong> ${escapeHtml(e.teacher_name || 'TBA')}<br>
                     <strong>Roll Number:</strong> ${escapeHtml(e.roll_no)}</p>
                     <p>Please arrive 15 minutes before the exam starts and bring your ID card and hall ticket.</p>
-                    <p><a href="${BASE_URL}/html/auth.html" style="background:#1e3a8a;color:#fff;padding:10px 20px;text-decoration:none;border-radius:6px;display:inline-block;">Open Student Portal</a></p>
+                    <p><a href="${BASE_URL}/html/auth.html" style="background:#047857;color:#fff;padding:10px 20px;text-decoration:none;border-radius:6px;display:inline-block;">Open Student Portal</a></p>
                 </div>`
             });
         } catch (err) {
@@ -2002,17 +2093,17 @@ async function sendInvigilatorNotifications(teachers) {
                 from: process.env.EMAIL_USER,
                 to: t.email,
                 subject: 'Exam Invigilation Duty Assigned',
-                html: `<div style="font-family: Arial, sans-serif; line-height: 1.6; color: #1f2937; max-width: 600px; border-top: 4px solid #1e3a8a; padding-top: 16px;">
+                html: `<div style="font-family: Arial, sans-serif; line-height: 1.6; color: #1f2937; max-width: 600px; border-top: 4px solid #047857; padding-top: 16px;">
                     <p>Dear <strong>${escapeHtml(t.name)}</strong>,</p>
                     <p>You have been assigned invigilation duty for the upcoming examination.</p>
                     <div style="background:#f8fafc;padding:16px;border-radius:10px;margin:16px 0;">
                         <p style="margin:4px 0;"><strong>Exam:</strong> ${escapeHtml(t.subject_name)}</p>
                         <p style="margin:4px 0;"><strong>Date:</strong> ${escapeHtml(t.exam_date)}</p>
                         <p style="margin:4px 0;"><strong>Time:</strong> ${escapeHtml(t.start_time)} – ${escapeHtml(t.end_time)}</p>
-                        <p style="margin:4px 0;"><strong>Assigned Hall:</strong> <span style="color:#1e3a8a;font-weight:bold;">${escapeHtml(t.hall_name)}</span></p>
+                        <p style="margin:4px 0;"><strong>Assigned Hall:</strong> <span style="color:#047857;font-weight:bold;">${escapeHtml(t.hall_name)}</span></p>
                     </div>
                     <p>Please arrive 30 minutes prior to the start time to oversee seating and attendance.</p>
-                    <p><a href="${BASE_URL}/html/auth.html" style="background:#1e3a8a;color:#fff;padding:10px 20px;text-decoration:none;border-radius:6px;display:inline-block;">Open Invigilator Portal</a></p>
+                    <p><a href="${BASE_URL}/html/auth.html" style="background:#047857;color:#fff;padding:10px 20px;text-decoration:none;border-radius:6px;display:inline-block;">Open Invigilator Portal</a></p>
                 </div>`
             });
         } catch (err) {
@@ -2460,7 +2551,7 @@ exports.exportHallTicketPDF = async (req, res) => {
         res.setHeader('Content-Disposition', `attachment; filename="HallTicket_${s.roll_no}.pdf"`);
         doc.pipe(res);
 
-        doc.fillColor('#1e3a8a').font('Helvetica-Bold').fontSize(22).text('EXAM HALL MANAGEMENT SYSTEM', { align: 'center' });
+        doc.fillColor('#047857').font('Helvetica-Bold').fontSize(22).text('EXAM HALL MANAGEMENT SYSTEM', { align: 'center' });
         doc.fillColor('#111827').fontSize(13).text('OFFICIAL ADMIT CARD / HALL TICKET', { align: 'center' });
         doc.moveDown(0.5);
         doc.moveTo(40, doc.y).lineTo(555, doc.y).stroke();
@@ -2812,10 +2903,10 @@ async function broadcastNoticeEmails(notice) {
                 to: email,
                 subject: `[${notice.priority}] Exam Notice: ${notice.title}`,
                 html: `<div style="font-family: Arial, sans-serif; line-height: 1.6; color: #1f2937; max-width: 600px;">
-                    <p style="font-size:12px;font-weight:bold;color:#1e3a8a;text-transform:uppercase;">${escapeHtml(notice.priority)} Announcement</p>
+                    <p style="font-size:12px;font-weight:bold;color:#047857;text-transform:uppercase;">${escapeHtml(notice.priority)} Announcement</p>
                     <h2 style="margin-top:4px;color:#0f172a;">${escapeHtml(notice.title)}</h2>
                     <p style="white-space:pre-line;">${escapeHtml(notice.message)}</p>
-                    <p><a href="${BASE_URL}/html/auth.html" style="background:#1e3a8a;color:#fff;padding:10px 18px;text-decoration:none;border-radius:6px;display:inline-block;">Open EHMS Portal</a></p>
+                    <p><a href="${BASE_URL}/html/auth.html" style="background:#047857;color:#fff;padding:10px 18px;text-decoration:none;border-radius:6px;display:inline-block;">Open EHMS Portal</a></p>
                 </div>`
             });
         } catch (err) {
@@ -2990,7 +3081,7 @@ exports.exportDutyOrderPDF = (req, res) => {
         res.setHeader('Content-Disposition', `attachment; filename="DutyOrder_${fileLabel}.pdf"`);
         doc.pipe(res);
 
-        doc.fillColor('#1e3a8a').font('Helvetica-Bold').fontSize(20).text('EXAM HALL MANAGEMENT SYSTEM', { align: 'center' });
+        doc.fillColor('#047857').font('Helvetica-Bold').fontSize(20).text('EXAM HALL MANAGEMENT SYSTEM', { align: 'center' });
         doc.fillColor('#111827').fontSize(13).text('OFFICIAL INVIGILATION DUTY ORDER', { align: 'center' });
         doc.moveDown(0.5);
         doc.moveTo(40, doc.y).lineTo(555, doc.y).stroke();
@@ -3256,7 +3347,10 @@ exports.resolveDutySwap = async (req, res) => {
         }
 
         await db.runAsync('BEGIN TRANSACTION');
-        await db.runAsync('UPDATE assignments SET invigilator_id = ? WHERE id = ?', [chosenId, swap.assignment_id]);
+        await db.runAsync(
+            "UPDATE assignments SET invigilator_id = ?, checkin_status = 'Pending', checked_in_at = NULL, checkin_note = '' WHERE id = ?",
+            [chosenId, swap.assignment_id]
+        );
         await db.runAsync(
             "UPDATE duty_swaps SET status = 'Approved', assigned_invigilator_id = ?, admin_note = ?, resolved_at = CURRENT_TIMESTAMP WHERE id = ?",
             [chosenId, adminNote || 'Approved and reassigned', swapId]

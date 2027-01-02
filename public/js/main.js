@@ -7,7 +7,7 @@ if (window.location.protocol === 'file:') {
 const THEME_KEY = 'ehms-theme';
 const DEFAULT_USER_PREFERENCES = {
     theme_mode: 'light',
-    accent_color: 'navy',
+    accent_color: 'emerald',
     ui_density: 'comfortable',
     font_scale: 'medium',
     reduced_motion: false,
@@ -20,12 +20,12 @@ const DEFAULT_USER_PREFERENCES = {
 };
 
 const ACCENT_PALETTE_MAP = {
-    navy: { light: '#1e3a8a', secondary: '#3b82f6' },
-    indigo: { light: '#4338ca', secondary: '#6366f1' },
     emerald: { light: '#047857', secondary: '#10b981' },
-    teal: { light: '#0e7490', secondary: '#06b6d4' },
+    teal: { light: '#0f766e', secondary: '#14b8a6' },
+    violet: { light: '#6d28d9', secondary: '#8b5cf6' },
     crimson: { light: '#be123c', secondary: '#f43f5e' },
-    amber: { light: '#b45309', secondary: '#f59e0b' }
+    amber: { light: '#b45309', secondary: '#f59e0b' },
+    terracotta: { light: '#c2410c', secondary: '#f97316' }
 };
 
 window._ehmsActiveUser = null;
@@ -80,9 +80,12 @@ function applyTheme(theme, persistLocal = true) {
 
 function applyUserPreferences(prefs) {
     const merged = { ...DEFAULT_USER_PREFERENCES, ...(prefs || {}) };
+    if (!ACCENT_PALETTE_MAP[merged.accent_color]) {
+        merged.accent_color = 'emerald';
+    }
     window._ehmsActivePrefs = merged;
     const root = document.documentElement;
-    root.setAttribute('data-accent', merged.accent_color || 'navy');
+    root.setAttribute('data-accent', merged.accent_color || 'emerald');
     root.setAttribute('data-density', merged.ui_density || 'comfortable');
     root.setAttribute('data-font-scale', merged.font_scale || 'medium');
     root.setAttribute('data-reduced-motion', merged.reduced_motion ? 'true' : 'false');
@@ -141,8 +144,8 @@ async function resetUserPreferences() {
 }
 
 function getActiveAccentColor() {
-    const key = (window._ehmsActivePrefs && window._ehmsActivePrefs.accent_color) || 'navy';
-    const pair = ACCENT_PALETTE_MAP[key] || ACCENT_PALETTE_MAP.navy;
+    const key = (window._ehmsActivePrefs && window._ehmsActivePrefs.accent_color) || 'emerald';
+    const pair = ACCENT_PALETTE_MAP[key] || ACCENT_PALETTE_MAP.emerald;
     return isDarkMode() ? pair.secondary : pair.light;
 }
 

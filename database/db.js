@@ -110,6 +110,9 @@ function initDb() {
             exam_id INTEGER NOT NULL,
             hall_id INTEGER NOT NULL,
             invigilator_id INTEGER NOT NULL,
+            checkin_status TEXT NOT NULL DEFAULT 'Pending',
+            checked_in_at DATETIME,
+            checkin_note TEXT DEFAULT '',
             FOREIGN KEY (exam_id) REFERENCES exams(id) ON DELETE CASCADE,
             FOREIGN KEY (hall_id) REFERENCES halls(id) ON DELETE CASCADE,
             FOREIGN KEY (invigilator_id) REFERENCES users(id) ON DELETE CASCADE,
@@ -226,7 +229,10 @@ function initDb() {
             { table: 'halls', col: 'cols INTEGER' },
             { table: 'seating', col: "attendance TEXT DEFAULT 'Not Marked'" },
             { table: 'seating', col: 'seat_row INTEGER' },
-            { table: 'seating', col: 'seat_col INTEGER' }
+            { table: 'seating', col: 'seat_col INTEGER' },
+            { table: 'assignments', col: "checkin_status TEXT DEFAULT 'Pending'" },
+            { table: 'assignments', col: 'checked_in_at DATETIME' },
+            { table: 'assignments', col: "checkin_note TEXT DEFAULT ''" }
         ];
 
         columnsToAdd.forEach((item) => {

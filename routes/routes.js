@@ -142,6 +142,7 @@ router.delete('/invigilators/:id', checkAdmin, controller.deleteInvigilator);
 
 // --- ASSIGNMENTS & DUTY SWAPS ---
 router.get('/assignments', checkAdminOrInvig, controller.getAssignments);
+router.post('/assignments/:id/checkin', checkAdminOrInvig, controller.checkInAssignment);
 router.get('/export-duty-order', checkAdminOrInvig, controller.exportDutyOrderPDF);
 router.get('/duty-swaps', checkAdminOrInvig, controller.getDutySwaps);
 router.get('/duty-swaps/:id/candidates', checkAdmin, controller.getSwapCandidates);

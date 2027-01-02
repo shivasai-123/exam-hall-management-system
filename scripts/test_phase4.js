@@ -93,8 +93,12 @@ function runThemeAndUiChecks() {
     assert.ok(css.includes('[data-theme="dark"]'), 'CSS must include dark theme overrides');
     assert.ok(css.includes('.pagination-bar') && css.includes('.page-btn'), 'CSS must include pagination bar styles');
     assert.ok(css.includes('.student-main-grid') && css.includes('.invig-top-grid') && css.includes('.admin-quick-nav'), 'CSS must include portal layout grid classes');
+    assert.ok(css.includes('.duty-badge-reported') && css.includes('.duty-badge-pending'), 'CSS must include duty check-in styles');
     assert.ok(css.includes('overflow-x: hidden'), 'CSS must guard against horizontal overflow');
     assert.strictEqual((css.match(/\{/g) || []).length, (css.match(/\}/g) || []).length, 'style.css braces must balance');
+    for (const blueHex of ['#1e3a8a', '#3b82f6', '#2563eb', '#152c6b', '#eff6ff']) {
+        assert.ok(!css.toLowerCase().includes(blueHex), `style.css should not contain blue color ${blueHex}`);
+    }
 
     const mainJs = fs.readFileSync(jsPath, 'utf8');
     assert.ok(mainJs.includes('renderPagination'), 'main.js must export renderPagination');
@@ -159,18 +163,18 @@ function runThemeAndUiChecks() {
     sandbox.window._ehmsActiveUser = { role: 'student', id: 999 };
     const applied = sandbox.applyUserPreferences({
         theme_mode: 'dark',
-        accent_color: 'emerald',
+        accent_color: 'violet',
         ui_density: 'compact',
         font_scale: 'large',
         reduced_motion: true,
         default_page_size: 20
     });
-    assert.strictEqual(applied.accent_color, 'emerald');
-    assert.strictEqual(attrs['data-accent'], 'emerald');
+    assert.strictEqual(applied.accent_color, 'violet');
+    assert.strictEqual(attrs['data-accent'], 'violet');
     assert.strictEqual(attrs['data-density'], 'compact');
     assert.strictEqual(attrs['data-font-scale'], 'large');
     assert.strictEqual(attrs['data-reduced-motion'], 'true');
-    assert.ok(storage.get('ehms-prefs-student:999').includes('emerald'));
+    assert.ok(storage.get('ehms-prefs-student:999').includes('violet'));
 
     const authHtml = fs.readFileSync(authPath, 'utf8');
     assert.ok(authHtml.includes('forgot-request-form') && authHtml.includes('forgot-reset-form'), 'auth.html must have forgot-password flow');
@@ -182,6 +186,7 @@ function runThemeAndUiChecks() {
     assert.ok(dashHtml.includes('section-preferences') && dashHtml.includes('profile-settings-form'), 'dashboard.html must have per-user settings section');
     assert.ok(dashHtml.includes('student-main-grid') && dashHtml.includes('invig-top-grid') && dashHtml.includes('admin-quick-nav'), 'dashboard.html must use refactored responsive portal layouts');
     assert.ok(dashHtml.includes('st-stat-exams') && dashHtml.includes('st-stat-results'), 'dashboard.html must include student overview KPI strip');
+    assert.ok(dashHtml.includes('stat-duty-checkins') && dashHtml.includes('admin-checkin-filter') && dashHtml.includes('reportForDuty'), 'dashboard.html must include live invigilator check-in UI');
     assert.ok(mainJs.includes('/api/preferences') && dashHtml.includes('savePreferencesForm') && dashHtml.includes('/api/profile'), 'UI must integrate preferences and profile APIs');
     assert.ok(dashHtml.includes('data-theme-toggle'), 'dashboard.html must have theme toggle');
     for (const [pageName, htmlSrc] of [['auth.html', authHtml], ['dashboard.html', dashHtml]]) {
@@ -601,11 +606,11 @@ async function runIntegrationTests() {
         // Student 1 customizes their own settings
         const st1PrefInit = await student('GET', '/api/preferences');
         assert.strictEqual(st1PrefInit.status, 200);
-        assert.strictEqual(st1PrefInit.data.preferences.accent_color, 'navy');
+        assert.strictEqual(st1PrefInit.data.preferences.accent_color, 'emerald');
 
         const st1PrefSave = await student('PUT', '/api/preferences', {
             theme_mode: 'dark',
-            accent_color: 'emerald',
+            accent_color: 'crimson',
             ui_density: 'compact',
             font_scale: 'large',
             default_page_size: 20,
@@ -613,13 +618,13 @@ async function runIntegrationTests() {
             show_dashboard_notices: false
         });
         assert.strictEqual(st1PrefSave.status, 200);
-        assert.strictEqual(st1PrefSave.data.preferences.accent_color, 'emerald');
+        assert.strictEqual(st1PrefSave.data.preferences.accent_color, 'crimson');
         assert.strictEqual(st1PrefSave.data.preferences.default_page_size, 20);
 
         // Partial update preserves prior settings
         const st1PrefPartial = await student('PUT', '/api/preferences', { reduced_motion: true });
         assert.strictEqual(st1PrefPartial.status, 200);
-        assert.strictEqual(st1PrefPartial.data.preferences.accent_color, 'emerald');
+        assert.strictEqual(st1PrefPartial.data.preferences.accent_color, 'crimson');
         assert.strictEqual(st1PrefPartial.data.preferences.reduced_motion, true);
 
         // Validation: invalid accent & forbidden admin landing page for student
@@ -638,7 +643,7 @@ async function runIntegrationTests() {
         created.sids.push(student2.getSid());
         const st2Pref = await student2('GET', '/api/preferences');
         assert.strictEqual(st2Pref.status, 200);
-        assert.strictEqual(st2Pref.data.preferences.accent_color, 'navy');
+        assert.strictEqual(st2Pref.data.preferences.accent_color, 'emerald');
         assert.strictEqual(st2Pref.data.preferences.theme_mode, 'light');
         assert.strictEqual(st2Pref.data.preferences.default_page_size, 10);
 
@@ -662,7 +667,7 @@ async function runIntegrationTests() {
         assert.strictEqual(invPrefSave.data.preferences.qr_auto_present, true);
 
         const adminPrefSave = await admin('PUT', '/api/preferences', {
-            accent_color: 'indigo',
+            accent_color: 'violet',
             default_section: 'analytics',
             default_page_size: 50
         });
@@ -671,7 +676,7 @@ async function runIntegrationTests() {
 
         // Re-verify Student 1 settings were completely unaffected by Student 2, Invigilator, and Admin
         const st1PrefVerify = await student('GET', '/api/preferences');
-        assert.strictEqual(st1PrefVerify.data.preferences.accent_color, 'emerald');
+        assert.strictEqual(st1PrefVerify.data.preferences.accent_color, 'crimson');
         assert.strictEqual(st1PrefVerify.data.preferences.theme_mode, 'dark');
         assert.strictEqual(st1PrefVerify.data.preferences.email_notifications, false);
 
@@ -689,8 +694,89 @@ async function runIntegrationTests() {
         // Reset defaults on Invigilator
         const invReset = await invigClient('DELETE', '/api/preferences');
         assert.strictEqual(invReset.status, 200);
-        assert.strictEqual(invReset.data.preferences.accent_color, 'navy');
+        assert.strictEqual(invReset.data.preferences.accent_color, 'emerald');
         assert.strictEqual(invReset.data.preferences.invig_default_view, 'table');
+
+        // --- 5c. Live Invigilator Hall Check-In ("Reported for Duty") ---
+        const assignsRes = await admin('GET', `/api/assignments?exam_id=${created.exams[0]}`);
+        assert.strictEqual(assignsRes.status, 200);
+        assert.strictEqual(assignsRes.data.length, 1);
+        let targetAssign = assignsRes.data[0];
+        assert.strictEqual(targetAssign.checkin_status, 'Pending');
+        assert.strictEqual(targetAssign.student_count, 5);
+
+        // Student must be blocked (403) from checking in
+        const stCheckinDenied = await student('POST', `/api/assignments/${targetAssign.id}/checkin`, { status: 'Reported' });
+        assert.strictEqual(stCheckinDenied.status, 403);
+
+        // Invalid status must return 400
+        const badStatusRes = await admin('POST', `/api/assignments/${targetAssign.id}/checkin`, { status: 'InvalidStatus' });
+        assert.strictEqual(badStatusRes.status, 400);
+
+        // Admin marks duty reported first
+        const adminCheckinRes = await admin('POST', `/api/assignments/${targetAssign.id}/checkin`, {
+            status: 'Reported',
+            note: 'Admin initial mark'
+        });
+        assert.strictEqual(adminCheckinRes.status, 200);
+        assert.strictEqual(adminCheckinRes.data.assignment.checkin_status, 'Reported');
+        assert.ok(adminCheckinRes.data.assignment.checked_in_at);
+
+        // If another invigilator got assigned initially, verify invigClient cannot check in for someone else (403), then reassign via swap & check reset
+        if (Number(targetAssign.invigilator_id) !== Number(created.invigilators[0])) {
+            const otherCheckin = await invigClient('POST', `/api/assignments/${targetAssign.id}/checkin`, { status: 'Reported' });
+            assert.strictEqual(otherCheckin.status, 403, 'Invigilator must not check in for another invigilator duty');
+
+            const swapReq = await admin('POST', '/api/duty-swaps', {
+                assignment_id: targetAssign.id,
+                suggested_invigilator_id: created.invigilators[0],
+                reason: 'Phase 4 check-in test reassignment'
+            });
+            assert.strictEqual(swapReq.status, 201);
+            const swapResolve = await admin('POST', `/api/duty-swaps/${swapReq.data.id}/resolve`, {
+                action: 'approve',
+                replacement_invigilator_id: created.invigilators[0],
+                admin_note: 'Reassigned to test invigilator'
+            });
+            assert.strictEqual(swapResolve.status, 200);
+
+            const afterSwapAssign = await admin('GET', `/api/assignments?exam_id=${created.exams[0]}`);
+            targetAssign = afterSwapAssign.data[0];
+            assert.strictEqual(Number(targetAssign.invigilator_id), Number(created.invigilators[0]));
+            assert.strictEqual(targetAssign.checkin_status, 'Pending', 'Swap approval must reset check-in status to Pending');
+            assert.strictEqual(targetAssign.checked_in_at, null);
+        } else {
+            await admin('POST', `/api/assignments/${targetAssign.id}/checkin`, { status: 'Pending' });
+        }
+
+        // Assigned invigilator views duties & reports for duty with note
+        const myAssigns = await invigClient('GET', '/api/assignments');
+        assert.strictEqual(myAssigns.status, 200);
+        assert.ok(myAssigns.data.some((a) => a.id === targetAssign.id && a.checkin_status === 'Pending'));
+
+        const invCheckin = await invigClient('POST', `/api/assignments/${targetAssign.id}/checkin`, {
+            status: 'Reported',
+            note: 'Reached hall, seating verified'
+        });
+        assert.strictEqual(invCheckin.status, 200);
+        assert.strictEqual(invCheckin.data.assignment.checkin_status, 'Reported');
+        assert.strictEqual(invCheckin.data.assignment.checkin_note, 'Reached hall, seating verified');
+        assert.ok(invCheckin.data.assignment.checked_in_at);
+
+        // Filter & stats verification
+        const reportedList = await admin('GET', `/api/assignments?exam_id=${created.exams[0]}&checkin_status=Reported`);
+        assert.strictEqual(reportedList.status, 200);
+        assert.strictEqual(reportedList.data.length, 1);
+
+        const statsCheck = await admin('GET', '/api/stats');
+        assert.strictEqual(statsCheck.status, 200);
+        assert.ok(statsCheck.data.total_duties >= 1 && statsCheck.data.reported_duties >= 1);
+
+        // Undo / reset check-in
+        const invUndo = await invigClient('POST', `/api/assignments/${targetAssign.id}/checkin`, { status: 'Pending' });
+        assert.strictEqual(invUndo.status, 200);
+        assert.strictEqual(invUndo.data.assignment.checkin_status, 'Pending');
+        assert.strictEqual(invUndo.data.assignment.checked_in_at, null);
 
         // Exercise downloads/exports & failed QR check-in for activity logging
         const htRes = await student('GET', '/api/export-hall-ticket');
@@ -757,7 +843,9 @@ async function runIntegrationTests() {
             'PASSWORD_RESET_SUCCESS',
             'PREFERENCES_UPDATED',
             'PREFERENCES_RESET',
-            'PROFILE_UPDATED'
+            'PROFILE_UPDATED',
+            'INVIGILATOR_CHECKIN',
+            'INVIGILATOR_CHECKIN_RESET'
         ]) {
             assert.ok(newActions.includes(expectedAction), `Missing audit log action: ${expectedAction}`);
         }

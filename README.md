@@ -87,7 +87,7 @@ Students imported via Excel/CSV use their **Roll No** as both username and defau
 | Media | `POST /api/students/upload-photo`, `POST /api/students/upload-signature` | Student |
 | Invigilators | `GET /api/invigilators`, `POST /api/invigilators`, `PUT /api/invigilators/:id`, `DELETE /api/invigilators/:id` | Admin |
 | Templates & Bulk | `GET /api/templates/:type`, `POST /api/students/bulk-import`, `POST /api/exams/bulk-import`, `POST /api/results/bulk-import` | Admin |
-| Assignments & Swaps | `GET /api/assignments`, `GET /api/export-duty-order`, `GET/POST /api/duty-swaps`, `GET /api/duty-swaps/:id/candidates`, `POST /api/duty-swaps/:id/resolve` | Admin / Invigilator |
+| Assignments & Swaps | `GET /api/assignments`, `POST /api/assignments/:id/checkin`, `GET /api/export-duty-order`, `GET/POST /api/duty-swaps`, `GET /api/duty-swaps/:id/candidates`, `POST /api/duty-swaps/:id/resolve` | Admin / Invigilator |
 | Seating | `POST /api/generate-seating`, `GET /api/seating`, `GET /api/seating/grid`, `DELETE /api/seating/:examId`, `POST /api/update-attendance`, `POST /api/attendance/qr-checkin`, `GET /api/student/qr` | Admin / Staff / Self (student) |
 | Exports | `GET /api/export-seating` (PDF), `GET /api/export-seating-csv` (CSV), `GET /api/export-hall-ticket` (PDF) | Staff / Self (student) |
 | Results | `GET /api/results`, `POST /api/results`, `DELETE /api/results/:id` | Self (student) / Admin |
